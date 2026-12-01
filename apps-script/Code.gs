@@ -2,7 +2,7 @@
  * หลังบ้านรายรับรายจ่าย: Google Apps Script ผูกกับ Google Sheet
  * แก้ TOKEN ด้านล่างเป็นรหัสผ่านของคุณ (โค้ดนี้อยู่ใน Google ของคุณเท่านั้น อย่า commit รหัสจริงลง GitHub)
  *
- * ชีต transactions: id | date | type | text | amount | category
+ * ชีต transactions: id | date | type | text(ไม่บังคับ) | amount | category(บังคับ)
  * ชีต categories  : id | type | name   (master data หมวดหมู่)
  */
 const TOKEN = 'ใส่รหัสผ่านของคุณตรงนี้';
@@ -56,7 +56,7 @@ function doGet(e) {
   return json_({
     transactions: txRows.filter(r => r[0]).map(r => ({
       id: String(r[0]),
-      date: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm') : String(r[1]),
+      date: (r[1] && typeof r[1].getTime === 'function') ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm') : String(r[1]),
       type: r[2],
       text: r[3],
       amount: (r[2] === 'expense' ? -1 : 1) * Number(r[4]),
@@ -83,11 +83,25 @@ function doPost(e) {
           const amount = Math.round(Math.abs(Number(t.amount)) * 100) / 100;
           const text = String(t.text || '').trim().slice(0, 200);
           const category = String(t.category || '').trim().slice(0, 100);
-          if (!['income', 'expense'].includes(t.type) || !text || !(amount > 0)) return;
+          if (!['income', 'expense'].includes(t.type) || !category || !(amount > 0)) return;
           sh.appendRow([Utilities.getUuid(), new Date(), t.type, text, amount, category]);
           n++;
         });
         return json_(n ? { inserted: n } : { error: 'ข้อมูลไม่ถูกต้อง' });
+      }
+      case 'update': {
+        const sh = txSheet_();
+        const amount = Math.round(Math.abs(Number(body.amount)) * 100) / 100;
+        const text = String(body.text || '').trim().slice(0, 200);
+        const category = String(body.category || '').trim().slice(0, 100);
+        if (!['income', 'expense'].includes(body.type) || !category || !(amount > 0)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const last = sh.getLastRow();
+        const ids = last < 2 ? [] : sh.getRange(1, 1, last, 1).getValues().map(r => String(r[0]));
+        const idx = ids.indexOf(String(body.id));
+        if (idx < 1) return json_({ error: 'ไม่พบรายการ' });
+        // คอลัมน์ 3-6 = type, text, amount, category (คงวันที่เดิมไว้)
+        sh.getRange(idx + 1, 3, 1, 4).setValues([[body.type, text, amount, category]]);
+        return json_({ ok: true });
       }
       case 'delete':
         deleteById_(txSheet_(), body.id);

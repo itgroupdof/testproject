@@ -103,6 +103,21 @@
         .cat-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border: 1px solid #eee; border-radius: 6px; margin-bottom: 6px; }
         .cat-add { display: flex; gap: 6px; margin-top: 6px; }
         .cat-add button { width: auto; margin: 0; padding: 8px 14px; }
+        .edit-btn { background-color: #f39c12; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; margin-left: 10px; }
+        .btn.secondary { background-color: #95a5a6; margin-top: 8px; }
+        .btn.secondary:hover { background-color: #7f8c8d; }
+        .editing { outline: 2px solid #f39c12; border-radius: 8px; padding: 10px; }
+        .chart-box { margin-bottom: 20px; }
+        .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .chart-head select { width: auto; padding: 4px 8px; font-size: 0.9rem; }
+        .chart-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+        .chart-wrap svg { width: 150px; height: 150px; flex: none; }
+        .legend { list-style: none; flex: 1; min-width: 150px; font-size: 0.85rem; }
+        .legend li { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+        .legend .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+        .legend .name { flex: 1; }
+        .legend .pct { color: #7f8c8d; }
+        .chart-empty { text-align: center; color: #95a5a6; font-size: 0.9rem; padding: 14px 0; }
     </style>
 </head>
 <body>
@@ -126,7 +141,20 @@
         </div>
     </div>
 
-    <h3>เพิ่มรายการใหม่</h3>
+    <h3>สัดส่วนรายรับ - รายจ่าย</h3>
+    <div class="chart-box"><div id="chart-total"></div></div>
+    <div class="chart-box">
+        <div class="chart-head">
+            <strong style="font-size:0.95rem">แยกตามหมวดหมู่</strong>
+            <select id="chart-type">
+                <option value="expense">รายจ่าย</option>
+                <option value="income">รายรับ</option>
+            </select>
+        </div>
+        <div id="chart-cat"></div>
+    </div>
+
+    <h3 id="form-title">เพิ่มรายการใหม่</h3>
     <form id="form">
         <div class="form-control">
             <label for="type">ประเภท</label>
@@ -136,18 +164,19 @@
             </select>
         </div>
         <div class="form-control">
-            <label for="category">หมวดหมู่</label>
-            <select id="category"></select>
+            <label for="category">หมวดหมู่ (จำเป็น)</label>
+            <select id="category" required></select>
         </div>
         <div class="form-control">
-            <label for="text">ชื่อรายการ</label>
-            <input type="text" id="text" placeholder="เช่น ค่าอาหาร, เงินเดือน..." required>
+            <label for="text">ชื่อรายการ (ไม่บังคับ)</label>
+            <input type="text" id="text" placeholder="เช่น ข้าวกลางวัน (เว้นว่างได้)">
         </div>
         <div class="form-control">
             <label for="amount">จำนวนเงิน (บาท)</label>
             <input type="number" id="amount" placeholder="0.00" step="0.01" min="0.01" required>
         </div>
         <button class="btn" id="submit-btn">บันทึกรายการ</button>
+        <button type="button" class="btn secondary" id="cancel-btn" style="display:none">ยกเลิกการแก้ไข</button>
     </form>
 
     <h3 style="margin-top: 25px;">ประวัติรายการ</h3>
@@ -174,6 +203,11 @@
     const amount = document.getElementById('amount');
     const submitBtn = document.getElementById('submit-btn');
     const catManage = document.getElementById('cat-manage');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const formTitle = document.getElementById('form-title');
+    const chartType = document.getElementById('chart-type');
+    let editingId = null;
+    const COLORS = ['#3498db', '#e67e22', '#9b59b6', '#1abc9c', '#e84393', '#f1c40f', '#34495e', '#16a085', '#d35400', '#7f8c8d'];
 
     let transactions = [];
     let categories = [];
@@ -284,20 +318,51 @@
         }
     }
 
+    function resetForm() {
+        editingId = null;
+        text.value = '';
+        amount.value = '';
+        formTitle.textContent = 'เพิ่มรายการใหม่';
+        submitBtn.innerText = 'บันทึกรายการ';
+        cancelBtn.style.display = 'none';
+        form.classList.remove('editing');
+    }
+
+    function startEdit(t) {
+        editingId = t.id;
+        type.value = t.amount < 0 ? 'expense' : 'income';
+        renderCategoryOptions();
+        if (t.category && ![...category.options].some((o) => o.value === t.category)) {
+            const o = document.createElement('option'); // หมวดที่ถูกลบไปแล้ว ยังเลือกคงไว้ได้
+            o.value = o.textContent = t.category;
+            category.append(o);
+        }
+        category.value = t.category || '';
+        text.value = t.text || '';
+        amount.value = Math.abs(t.amount);
+        formTitle.textContent = 'แก้ไขรายการ';
+        submitBtn.innerText = 'บันทึกการแก้ไข';
+        cancelBtn.style.display = 'block';
+        form.classList.add('editing');
+        form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
     async function addTransaction(e) {
         e.preventDefault();
+        if (!category.value) { alert('กรุณาเลือกหมวดหมู่'); return; }
+        const label = submitBtn.innerText;
         submitBtn.disabled = true;
         submitBtn.innerText = 'กำลังบันทึกลง Google Sheets...';
         try {
-            await call({ action: 'add', type: type.value, category: category.value, text: text.value, amount: parseFloat(amount.value) });
-            text.value = '';
-            amount.value = '';
+            const payload = { type: type.value, category: category.value, text: text.value, amount: parseFloat(amount.value) };
+            await call(editingId ? { action: 'update', id: editingId, ...payload } : { action: 'add', ...payload });
+            resetForm();
             await load();
         } catch (error) {
             alert('เกิดข้อผิดพลาด: ' + error.message);
+            submitBtn.innerText = label;
         } finally {
             submitBtn.disabled = false;
-            submitBtn.innerText = 'บันทึกรายการ';
         }
     }
 
@@ -322,21 +387,26 @@
 
             const left = document.createElement('div');
             const name = document.createElement('span');
-            name.textContent = t.text; // textContent กัน XSS
+            name.textContent = t.text || t.category || 'ไม่มีชื่อรายการ'; // textContent กัน XSS
             const tag = document.createElement('span');
             tag.className = 'cat-tag';
-            tag.textContent = t.category || 'ไม่ระบุหมวด';
+            tag.textContent = t.text ? (t.category || 'ไม่ระบุหมวด') : ''; // ถ้าไม่มีชื่อรายการ จะแสดงชื่อหมวดเป็นหัวข้อแทน
             left.append(name, tag);
 
             const right = document.createElement('div');
             const amt = document.createElement('span');
             amt.textContent = `${t.amount < 0 ? '-' : '+'}฿${fmt(Math.abs(t.amount))}`;
+            const edit = document.createElement('button');
+            edit.className = 'edit-btn';
+            edit.type = 'button';
+            edit.textContent = 'แก้ไข';
+            edit.addEventListener('click', () => startEdit(t));
             const del = document.createElement('button');
             del.className = 'delete-btn';
             del.type = 'button';
             del.textContent = 'ลบ';
             del.addEventListener('click', () => removeTransaction(t.id));
-            right.append(amt, del);
+            right.append(amt, edit, del);
 
             item.append(left, right);
             list.append(item);
@@ -348,9 +418,85 @@
         balance.innerText = `฿${fmt(income - expense)}`;
         money_plus.innerText = `+฿${fmt(income)}`;
         money_minus.innerText = `-฿${fmt(expense)}`;
+        renderCharts(income, expense);
+    }
+
+    // วาดกราฟโดนัทด้วย SVG (ไม่พึ่งไลบรารีภายนอก)
+    function donut(container, slices, centerLabel) {
+        container.innerHTML = '';
+        const total = slices.reduce((s, x) => s + x.value, 0);
+        if (!total) {
+            const d = document.createElement('div');
+            d.className = 'chart-empty';
+            d.textContent = 'ยังไม่มีข้อมูล';
+            container.append(d);
+            return;
+        }
+        const NS = 'http://www.w3.org/2000/svg';
+        const R = 40, C = 2 * Math.PI * R;
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', '0 0 100 100');
+        let offset = 0;
+        slices.forEach((x) => {
+            const len = (x.value / total) * C;
+            const c = document.createElementNS(NS, 'circle');
+            c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', R);
+            c.setAttribute('fill', 'none');
+            c.setAttribute('stroke', x.color);
+            c.setAttribute('stroke-width', 18);
+            c.setAttribute('stroke-dasharray', `${len} ${C - len}`);
+            c.setAttribute('stroke-dashoffset', -offset);
+            c.setAttribute('transform', 'rotate(-90 50 50)');
+            svg.append(c);
+            offset += len;
+        });
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', 50); label.setAttribute('y', 54);
+        label.setAttribute('text-anchor', 'middle');
+        label.setAttribute('font-size', 9);
+        label.setAttribute('fill', '#2c3e50');
+        label.textContent = centerLabel;
+        svg.append(label);
+
+        const legend = document.createElement('ul');
+        legend.className = 'legend';
+        slices.forEach((x) => {
+            const li = document.createElement('li');
+            const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = x.color;
+            const name = document.createElement('span'); name.className = 'name'; name.textContent = x.label;
+            const val = document.createElement('span'); val.textContent = `฿${fmt(x.value)}`;
+            const pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = `${(x.value / total * 100).toFixed(0)}%`;
+            li.append(dot, name, val, pct);
+            legend.append(li);
+        });
+        const wrap = document.createElement('div');
+        wrap.className = 'chart-wrap';
+        wrap.append(svg, legend);
+        container.append(wrap);
+    }
+
+    let lastTotals = { income: 0, expense: 0 };
+    function renderCharts(income, expense) {
+        lastTotals = { income, expense };
+        const net = income - expense;
+        donut(document.getElementById('chart-total'), [
+            { label: 'รายรับ', value: income, color: '#2ecc71' },
+            { label: 'รายจ่าย', value: expense, color: '#e74c3c' },
+        ], net >= 0 ? 'เหลือ' : 'ติดลบ');
+
+        const byCat = {};
+        transactions.filter((t) => (t.amount < 0 ? 'expense' : 'income') === chartType.value).forEach((t) => {
+            const k = t.category || 'ไม่ระบุหมวด';
+            byCat[k] = (byCat[k] || 0) + Math.abs(t.amount);
+        });
+        const slices = Object.entries(byCat).sort((a, b) => b[1] - a[1])
+            .map(([label, value], i) => ({ label, value, color: COLORS[i % COLORS.length] }));
+        donut(document.getElementById('chart-cat'), slices, chartType.value === 'expense' ? 'รายจ่าย' : 'รายรับ');
     }
 
     type.addEventListener('change', renderCategoryOptions);
+    chartType.addEventListener('change', () => renderCharts(lastTotals.income, lastTotals.expense));
+    cancelBtn.addEventListener('click', resetForm);
     form.addEventListener('submit', addTransaction);
     load().catch((e) => alert(e.message));
 </script>
