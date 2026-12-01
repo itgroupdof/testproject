@@ -117,6 +117,16 @@
         .legend .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
         .legend .name { flex: 1; }
         .legend .pct { color: #7f8c8d; }
+        .month-nav { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+        .month-nav select { flex: 1; text-align: center; font-weight: 600; }
+        .nav-btn { background: #ecf0f1; border: 1px solid #ddd; border-radius: 6px; padding: 10px 14px; cursor: pointer; font-size: 1rem; }
+        .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .month-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 6px; }
+        .month-table th, .month-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #eee; }
+        .month-table th:first-child, .month-table td:first-child { text-align: left; }
+        .month-table tbody tr { cursor: pointer; }
+        .month-table tbody tr:hover { background: #f5f8fb; }
+        .month-table tr.active { background: #eaf4fd; font-weight: 600; }
         .chart-empty { text-align: center; color: #95a5a6; font-size: 0.9rem; padding: 14px 0; }
     </style>
 </head>
@@ -126,8 +136,14 @@
     <h2>บันทึกรายรับ - รายจ่าย</h2>
 
     <div class="balance-box">
-        <h4>ยอดเงินคงเหลือ</h4>
+        <h4>ยอดเงินคงเหลือ (สะสมทั้งหมด)</h4>
         <h1 id="balance">฿0.00</h1>
+    </div>
+
+    <div class="month-nav">
+        <button type="button" class="nav-btn" id="prev-month" aria-label="เดือนก่อนหน้า">◀</button>
+        <select id="month-select" aria-label="เลือกเดือน"></select>
+        <button type="button" class="nav-btn" id="next-month" aria-label="เดือนถัดไป">▶</button>
     </div>
 
     <div class="summary-container">
@@ -183,6 +199,14 @@
     <ul id="list" class="list"></ul>
 
     <details>
+        <summary>สรุปรายเดือน</summary>
+        <table class="month-table">
+            <thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead>
+            <tbody id="month-table"></tbody>
+        </table>
+    </details>
+
+    <details>
         <summary>จัดการหมวดหมู่ (Master data)</summary>
         <div id="cat-manage"></div>
     </details>
@@ -207,6 +231,25 @@
     const formTitle = document.getElementById('form-title');
     const chartType = document.getElementById('chart-type');
     let editingId = null;
+    const monthSelect = document.getElementById('month-select');
+    const prevMonth = document.getElementById('prev-month');
+    const nextMonth = document.getElementById('next-month');
+    const monthTable = document.getElementById('month-table');
+    const nowKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+    let selectedMonth = nowKey(); // 'YYYY-MM' หรือ 'all'
+    const monthKey = (t) => { const m = /^(\d{4})-(\d{2})/.exec(t.date || ''); return m ? `${m[1]}-${m[2]}` : 'unknown'; };
+    const monthLabel = (k) => {
+        if (k === 'all') return 'ทั้งหมด (ทุกเดือน)';
+        if (k === 'unknown') return 'ไม่ทราบวันที่';
+        const [y, m] = k.split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+    };
+    const viewTx = () => (selectedMonth === 'all' ? transactions : transactions.filter((t) => monthKey(t) === selectedMonth));
+    const sumOf = (list) => {
+        const income = list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+        const expense = -list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+        return { income, expense };
+    };
     const COLORS = ['#3498db', '#e67e22', '#9b59b6', '#1abc9c', '#e84393', '#f1c40f', '#34495e', '#16a085', '#d35400', '#7f8c8d'];
 
     let transactions = [];
@@ -356,6 +399,7 @@
         try {
             const payload = { type: type.value, category: category.value, text: text.value, amount: parseFloat(amount.value) };
             await call(editingId ? { action: 'update', id: editingId, ...payload } : { action: 'add', ...payload });
+            if (!editingId) selectedMonth = nowKey();
             resetForm();
             await load();
         } catch (error) {
@@ -381,7 +425,7 @@
         renderCategoryManager();
 
         list.innerHTML = '';
-        [...transactions].reverse().forEach((t) => {
+        [...viewTx()].reverse().forEach((t) => {
             const item = document.createElement('li');
             item.classList.add(t.amount < 0 ? 'expense' : 'income');
 
@@ -412,13 +456,46 @@
             list.append(item);
         });
 
-        const amounts = transactions.map((t) => t.amount);
-        const income = amounts.filter((a) => a > 0).reduce((s, a) => s + a, 0);
-        const expense = -amounts.filter((a) => a < 0).reduce((s, a) => s + a, 0);
-        balance.innerText = `฿${fmt(income - expense)}`;
+        const all = sumOf(transactions);
+        const { income, expense } = sumOf(viewTx());
+        balance.innerText = `฿${fmt(all.income - all.expense)}`;
         money_plus.innerText = `+฿${fmt(income)}`;
         money_minus.innerText = `-฿${fmt(expense)}`;
+        renderMonths();
         renderCharts(income, expense);
+    }
+
+    function monthList() {
+        const set = new Set(transactions.map(monthKey));
+        set.add(nowKey());
+        return [...set].filter((k) => k !== 'unknown').sort().reverse().concat(set.has('unknown') ? ['unknown'] : []);
+    }
+
+    function renderMonths() {
+        const months = monthList();
+        monthSelect.innerHTML = '';
+        ['all', ...months].forEach((k) => {
+            const o = document.createElement('option');
+            o.value = k;
+            o.textContent = monthLabel(k);
+            monthSelect.append(o);
+        });
+        if (selectedMonth !== 'all' && !months.includes(selectedMonth)) selectedMonth = nowKey();
+        monthSelect.value = selectedMonth;
+        const i = months.indexOf(selectedMonth);
+        prevMonth.disabled = selectedMonth === 'all' || i === -1 || i >= months.length - 1 || months[i + 1] === 'unknown';
+        nextMonth.disabled = selectedMonth === 'all' || i <= 0;
+
+        monthTable.innerHTML = '';
+        months.forEach((k) => {
+            const { income, expense } = sumOf(transactions.filter((t) => monthKey(t) === k));
+            const tr = document.createElement('tr');
+            if (k === selectedMonth) tr.className = 'active';
+            const cells = [monthLabel(k), `+${fmt(income)}`, `-${fmt(expense)}`, fmt(income - expense)];
+            cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.append(td); });
+            tr.addEventListener('click', () => { selectedMonth = k; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+            monthTable.append(tr);
+        });
     }
 
     // วาดกราฟโดนัทด้วย SVG (ไม่พึ่งไลบรารีภายนอก)
@@ -485,7 +562,7 @@
         ], net >= 0 ? 'เหลือ' : 'ติดลบ');
 
         const byCat = {};
-        transactions.filter((t) => (t.amount < 0 ? 'expense' : 'income') === chartType.value).forEach((t) => {
+        viewTx().filter((t) => (t.amount < 0 ? 'expense' : 'income') === chartType.value).forEach((t) => {
             const k = t.category || 'ไม่ระบุหมวด';
             byCat[k] = (byCat[k] || 0) + Math.abs(t.amount);
         });
@@ -495,6 +572,9 @@
     }
 
     type.addEventListener('change', renderCategoryOptions);
+    monthSelect.addEventListener('change', () => { selectedMonth = monthSelect.value; render(); });
+    prevMonth.addEventListener('click', () => { const m = monthList(); selectedMonth = m[m.indexOf(selectedMonth) + 1]; render(); });
+    nextMonth.addEventListener('click', () => { const m = monthList(); selectedMonth = m[m.indexOf(selectedMonth) - 1]; render(); });
     chartType.addEventListener('change', () => renderCharts(lastTotals.income, lastTotals.expense));
     cancelBtn.addEventListener('click', resetForm);
     form.addEventListener('submit', addTransaction);
