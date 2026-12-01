@@ -5,7 +5,7 @@
 ## ตั้งค่า Google Sheets (ทำครั้งเดียว)
 1. สร้าง Google Sheet ใหม่ > เมนู **ส่วนขยาย > Apps Script**
 2. ลบโค้ดเดิม แล้ววางเนื้อหาจาก `apps-script/Code.gs`
-3. ไปที่ **Project Settings (รูปเฟือง) > Script properties > Add** ชื่อ `TOKEN` ค่า = รหัสผ่านยาว ๆ ที่คุณตั้งเอง
+3. แก้บรรทัดแรก `const TOKEN = '...'` ใน Code.gs เป็นรหัสผ่านที่คุณตั้งเอง (ตัวอังกฤษ/ตัวเลข) **อย่า commit รหัสจริงลง GitHub**
 4. กด **Deploy > New deployment > ประเภท Web app**
    - Execute as: **Me**
    - Who has access: **Anyone**
@@ -18,3 +18,7 @@
 3. เปิดเว็บครั้งแรก ใส่ TOKEN เดียวกับข้อ 3 ด้านบน (เบราว์เซอร์จะจำไว้)
 
 หากแก้ `Code.gs` ภายหลัง ต้อง Deploy > Manage deployments > Edit > New version
+
+## Master data หมวดหมู่
+ชีต `categories` (id | type | name) ถูกสร้างอัตโนมัติพร้อมหมวดเริ่มต้น เพิ่ม/ลบได้ในหน้าเว็บที่ "จัดการหมวดหมู่"
+รายการเก่าไม่หายเมื่อลบหมวด (เก็บชื่อหมวดไว้ในรายการ) และคอลัมน์ `category` ของชีต `transactions` ถูกเพิ่มให้อัตโนมัติ
