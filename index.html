@@ -96,6 +96,13 @@
             font-size: 0.8rem;
             margin-left: 10px;
         }
+        .cat-tag { display: block; font-size: 0.75rem; color: #7f8c8d; margin-top: 2px; }
+        details { margin-top: 10px; }
+        summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+        .cat-group h4 { font-size: 0.9rem; margin: 12px 0 6px; }
+        .cat-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border: 1px solid #eee; border-radius: 6px; margin-bottom: 6px; }
+        .cat-add { display: flex; gap: 6px; margin-top: 6px; }
+        .cat-add button { width: auto; margin: 0; padding: 8px 14px; }
     </style>
 </head>
 <body>
@@ -129,6 +136,10 @@
             </select>
         </div>
         <div class="form-control">
+            <label for="category">หมวดหมู่</label>
+            <select id="category"></select>
+        </div>
+        <div class="form-control">
             <label for="text">ชื่อรายการ</label>
             <input type="text" id="text" placeholder="เช่น ค่าอาหาร, เงินเดือน..." required>
         </div>
@@ -141,10 +152,15 @@
 
     <h3 style="margin-top: 25px;">ประวัติรายการ</h3>
     <ul id="list" class="list"></ul>
+
+    <details>
+        <summary>จัดการหมวดหมู่ (Master data)</summary>
+        <div id="cat-manage"></div>
+    </details>
 </div>
 
 <script>
-    // *** วาง URL ของ Apps Script (Web app) ที่ได้หลัง Deploy ตรงนี้ ***
+    // URL ของ Apps Script (Web app)
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzh7yFZcVjHrcERYPM4r6zesdKApwpbRfoDNqOfIKxkqiKnOIgGo5fHiju5Ur9W4kM5/exec';
 
     const balance = document.getElementById('balance');
@@ -153,11 +169,15 @@
     const list = document.getElementById('list');
     const form = document.getElementById('form');
     const type = document.getElementById('type');
+    const category = document.getElementById('category');
     const text = document.getElementById('text');
     const amount = document.getElementById('amount');
     const submitBtn = document.getElementById('submit-btn');
+    const catManage = document.getElementById('cat-manage');
 
     let transactions = [];
+    let categories = [];
+    const TYPE_LABEL = { expense: 'หมวดรายจ่าย', income: 'หมวดรายรับ' };
     const fmt = (n) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     // token เก็บในเบราว์เซอร์ของคุณเท่านั้น ถามครั้งแรกครั้งเดียว
@@ -166,9 +186,9 @@
         let t = localStorage.getItem('token');
         if (!t) {
             t = prompt('ใส่รหัสผ่าน (TOKEN ที่ตั้งไว้ใน Apps Script)');
-            if (t) localStorage.setItem('token', t);
+            if (t) localStorage.setItem('token', t.trim());
         }
-        return t || '';
+        return (t || '').trim();
     }
 
     async function call(payload) {
@@ -183,8 +203,85 @@
     }
 
     async function load() {
-        transactions = (await call()).transactions;
+        const data = await call();
+        transactions = data.transactions;
+        categories = data.categories || [];
         render();
+    }
+
+    function renderCategoryOptions() {
+        const prev = category.value;
+        category.innerHTML = '';
+        categories.filter((c) => c.type === type.value).forEach((c) => {
+            const o = document.createElement('option');
+            o.value = c.name;
+            o.textContent = c.name;
+            category.append(o);
+        });
+        if ([...category.options].some((o) => o.value === prev)) category.value = prev;
+    }
+
+    function renderCategoryManager() {
+        catManage.innerHTML = '';
+        ['expense', 'income'].forEach((t) => {
+            const group = document.createElement('div');
+            group.className = 'cat-group';
+            const h = document.createElement('h4');
+            h.textContent = TYPE_LABEL[t];
+            group.append(h);
+
+            categories.filter((c) => c.type === t).forEach((c) => {
+                const row = document.createElement('div');
+                row.className = 'cat-row';
+                const name = document.createElement('span');
+                name.textContent = c.name;
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'delete-btn';
+                del.textContent = 'ลบ';
+                del.addEventListener('click', () => removeCategory(c));
+                row.append(name, del);
+                group.append(row);
+            });
+
+            const add = document.createElement('div');
+            add.className = 'cat-add';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = 'ชื่อหมวดใหม่';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn';
+            btn.textContent = 'เพิ่ม';
+            btn.addEventListener('click', () => addCategory(t, input, btn));
+            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); btn.click(); } });
+            add.append(input, btn);
+            group.append(add);
+            catManage.append(group);
+        });
+    }
+
+    async function addCategory(t, input, btn) {
+        const name = input.value.trim();
+        if (!name) return;
+        btn.disabled = true;
+        try {
+            await call({ action: 'addCategory', type: t, name });
+            await load();
+        } catch (error) {
+            alert('เกิดข้อผิดพลาด: ' + error.message);
+            btn.disabled = false;
+        }
+    }
+
+    async function removeCategory(c) {
+        if (!confirm(`ลบหมวด "${c.name}" ?\n(รายการเก่าที่ใช้หมวดนี้ยังอยู่ครบ)`)) return;
+        try {
+            await call({ action: 'deleteCategory', id: c.id });
+            await load();
+        } catch (error) {
+            alert('เกิดข้อผิดพลาด: ' + error.message);
+        }
     }
 
     async function addTransaction(e) {
@@ -192,7 +289,7 @@
         submitBtn.disabled = true;
         submitBtn.innerText = 'กำลังบันทึกลง Google Sheets...';
         try {
-            await call({ action: 'add', type: type.value, text: text.value, amount: parseFloat(amount.value) });
+            await call({ action: 'add', type: type.value, category: category.value, text: text.value, amount: parseFloat(amount.value) });
             text.value = '';
             amount.value = '';
             await load();
@@ -215,13 +312,21 @@
     }
 
     function render() {
+        renderCategoryOptions();
+        renderCategoryManager();
+
         list.innerHTML = '';
         [...transactions].reverse().forEach((t) => {
             const item = document.createElement('li');
             item.classList.add(t.amount < 0 ? 'expense' : 'income');
 
+            const left = document.createElement('div');
             const name = document.createElement('span');
             name.textContent = t.text; // textContent กัน XSS
+            const tag = document.createElement('span');
+            tag.className = 'cat-tag';
+            tag.textContent = t.category || 'ไม่ระบุหมวด';
+            left.append(name, tag);
 
             const right = document.createElement('div');
             const amt = document.createElement('span');
@@ -233,7 +338,7 @@
             del.addEventListener('click', () => removeTransaction(t.id));
             right.append(amt, del);
 
-            item.append(name, right);
+            item.append(left, right);
             list.append(item);
         });
 
@@ -245,21 +350,9 @@
         money_minus.innerText = `-฿${fmt(expense)}`;
     }
 
-    // นำเข้าข้อมูลเก่าใน localStorage (ถ้ามี) เข้า Google Sheets ครั้งเดียว
-    async function migrateLocal() {
-        let old = [];
-        try { old = JSON.parse(localStorage.getItem('transactions')) || []; } catch (_) {}
-        if (!old.length) return;
-        await call({ action: 'add', items: old.map((t) => ({ type: t.amount < 0 ? 'expense' : 'income', text: t.text, amount: t.amount })) });
-        localStorage.removeItem('transactions');
-    }
-
+    type.addEventListener('change', renderCategoryOptions);
     form.addEventListener('submit', addTransaction);
-    if (SCRIPT_URL.startsWith('http')) {
-        migrateLocal().catch(console.error).finally(() => load().catch((e) => alert(e.message)));
-    } else {
-        alert('ยังไม่ได้ตั้งค่า SCRIPT_URL ใน index.html');
-    }
+    load().catch((e) => alert(e.message));
 </script>
 
 </body>
