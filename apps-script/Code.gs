@@ -4,13 +4,17 @@
  *
  * ชีต transactions: id | date | type | text(ไม่บังคับ) | amount | category(บังคับ)
  * ชีต categories  : id | type | name   (master data หมวดหมู่)
+ * ชีต installments: id | name | category | monthly | months | prepaid | start_month  (แผนผ่อนชำระ)
+ *   - งวดที่จ่ายแล้ว = prepaid + จำนวนรายการใน transactions ที่คอลัมน์ ref = id ของแผน
  */
 const TOKEN = 'ใส่รหัสผ่านของคุณตรงนี้';
 
 const TX_SHEET = 'transactions';
-const TX_HEADERS = ['id', 'date', 'type', 'text', 'amount', 'category'];
+const TX_HEADERS = ['id', 'date', 'type', 'text', 'amount', 'category', 'ref'];
 const CAT_SHEET = 'categories';
 const CAT_HEADERS = ['id', 'type', 'name'];
+const INST_SHEET = 'installments';
+const INST_HEADERS = ['id', 'name', 'category', 'monthly', 'months', 'prepaid', 'start_month'];
 
 const DEFAULT_CATEGORIES = [
   ['expense', 'อาหาร'], ['expense', 'เดินทาง'], ['expense', 'ที่พัก/ค่าน้ำค่าไฟ'],
@@ -25,10 +29,28 @@ function txSheet_() {
     sh = ss.insertSheet(TX_SHEET);
     sh.appendRow(TX_HEADERS);
     sh.setFrozenRows(1);
-  } else if (sh.getRange(1, 6).getValue() !== 'category') {
-    sh.getRange(1, 6).setValue('category'); // อัปเกรดชีตเดิมที่ยังไม่มีคอลัมน์หมวดหมู่
+  } else {
+    if (sh.getRange(1, 6).getValue() !== 'category') sh.getRange(1, 6).setValue('category');
+    if (sh.getRange(1, 7).getValue() !== 'ref') sh.getRange(1, 7).setValue('ref'); // id แผนผ่อนที่รายการนี้จ่ายให้
   }
   return sh;
+}
+
+function instSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(INST_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(INST_SHEET);
+    sh.appendRow(INST_HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange('G:G').setNumberFormat('@'); // กัน Sheets แปลง 2026-12 เป็นวันที่
+  }
+  return sh;
+}
+
+function monthStr_(v) {
+  if (v && typeof v.getTime === 'function') return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM');
+  return String(v || '');
 }
 
 function catSheet_() {
@@ -61,8 +83,13 @@ function doGet(e) {
       text: r[3],
       amount: (r[2] === 'expense' ? -1 : 1) * Number(r[4]),
       category: String(r[5] || ''),
+      ref: String(r[6] || ''),
     })),
     categories: catRows.filter(r => r[0]).map(r => ({ id: String(r[0]), type: r[1], name: r[2] })),
+    installments: instSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
+      id: String(r[0]), name: r[1], category: r[2], monthly: Number(r[3]),
+      months: Number(r[4]), prepaid: Number(r[5]) || 0, startMonth: monthStr_(r[6]),
+    })),
   });
 }
 
@@ -113,6 +140,34 @@ function doPost(e) {
         const dup = sh.getDataRange().getValues().slice(1).some(r => r[1] === body.type && r[2] === name);
         if (dup) return json_({ error: 'มีหมวดหมู่นี้อยู่แล้ว' });
         sh.appendRow([Utilities.getUuid(), body.type, name]);
+        return json_({ ok: true });
+      }
+      case 'addInstallment': {
+        const name = String(body.name || '').trim().slice(0, 100);
+        const category = String(body.category || '').trim().slice(0, 100);
+        const monthly = Math.round(Math.abs(Number(body.monthly)) * 100) / 100;
+        const months = Math.floor(Number(body.months));
+        const prepaid = Math.max(0, Math.floor(Number(body.prepaid) || 0));
+        const startMonth = String(body.startMonth || '');
+        if (!name || !category || !(monthly > 0) || !(months >= 1 && months <= 600) || prepaid > months || !/^\d{4}-\d{2}$/.test(startMonth)) {
+          return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        }
+        instSheet_().appendRow([Utilities.getUuid(), name, category, monthly, months, prepaid, startMonth]);
+        return json_({ ok: true });
+      }
+      case 'deleteInstallment':
+        // รายการจ่ายที่บันทึกไปแล้วยังอยู่ครบ
+        deleteById_(instSheet_(), body.id);
+        return json_({ ok: true });
+      case 'payInstallment': {
+        const isl = instSheet_().getDataRange().getValues().slice(1).find(r => String(r[0]) === String(body.id));
+        if (!isl) return json_({ error: 'ไม่พบแผนผ่อน' });
+        const tx = txSheet_();
+        const paidTx = tx.getDataRange().getValues().slice(1).filter(r => String(r[6]) === String(body.id)).length;
+        const paid = (Number(isl[5]) || 0) + paidTx;
+        const months = Number(isl[4]);
+        if (paid >= months) return json_({ error: 'ผ่อนครบแล้ว' });
+        tx.appendRow([Utilities.getUuid(), new Date(), 'expense', isl[1] + ' (งวด ' + (paid + 1) + '/' + months + ')', Number(isl[3]), isl[2], String(body.id)]);
         return json_({ ok: true });
       }
       case 'deleteCategory':
