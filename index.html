@@ -144,6 +144,9 @@
 </div>
 
 <script>
+    // *** วาง URL ของ Apps Script (Web app) ที่ได้หลัง Deploy ตรงนี้ ***
+    const SCRIPT_URL = 'ใส่_URL_ที่ได้จาก_APPS_SCRIPT_ที่นี่';
+
     const balance = document.getElementById('balance');
     const money_plus = document.getElementById('money-plus');
     const money_minus = document.getElementById('money-minus');
@@ -157,27 +160,39 @@
     let transactions = [];
     const fmt = (n) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-    async function api(path, options) {
-        const res = await fetch(path, options);
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-        return res.json();
+    // token เก็บในเบราว์เซอร์ของคุณเท่านั้น ถามครั้งแรกครั้งเดียว
+    function getToken(reset) {
+        if (reset) localStorage.removeItem('token');
+        let t = localStorage.getItem('token');
+        if (!t) {
+            t = prompt('ใส่รหัสผ่าน (TOKEN ที่ตั้งไว้ใน Apps Script)');
+            if (t) localStorage.setItem('token', t);
+        }
+        return t || '';
+    }
+
+    async function call(payload) {
+        // ใช้ text/plain เพื่อเลี่ยง CORS preflight ที่ Apps Script ไม่รองรับ
+        const res = payload
+            ? await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ ...payload, token: getToken() }) })
+            : await fetch(SCRIPT_URL + '?token=' + encodeURIComponent(getToken()));
+        const data = await res.json();
+        if (data.error === 'unauthorized') { getToken(true); throw new Error('รหัสผ่านไม่ถูกต้อง ลองใหม่อีกครั้ง'); }
+        if (data.error) throw new Error(data.error);
+        return data;
     }
 
     async function load() {
-        transactions = await api('/api/transactions');
+        transactions = (await call()).transactions;
         render();
     }
 
     async function addTransaction(e) {
         e.preventDefault();
         submitBtn.disabled = true;
-        submitBtn.innerText = 'กำลังบันทึก...';
+        submitBtn.innerText = 'กำลังบันทึกลง Google Sheets...';
         try {
-            await api('/api/transactions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: type.value, text: text.value, amount: parseFloat(amount.value) })
-            });
+            await call({ action: 'add', type: type.value, text: text.value, amount: parseFloat(amount.value) });
             text.value = '';
             amount.value = '';
             await load();
@@ -192,7 +207,7 @@
     async function removeTransaction(id) {
         if (!confirm('ลบรายการนี้?')) return;
         try {
-            await api('/api/transactions/' + id, { method: 'DELETE' });
+            await call({ action: 'delete', id });
             await load();
         } catch (error) {
             alert('เกิดข้อผิดพลาด: ' + error.message);
@@ -201,7 +216,6 @@
 
     function render() {
         list.innerHTML = '';
-        // ใหม่สุดอยู่บน
         [...transactions].reverse().forEach((t) => {
             const item = document.createElement('li');
             item.classList.add(t.amount < 0 ? 'expense' : 'income');
@@ -231,21 +245,21 @@
         money_minus.innerText = `-฿${fmt(expense)}`;
     }
 
-    // นำเข้าข้อมูลเก่าใน localStorage เข้าฐานข้อมูลครั้งเดียว
+    // นำเข้าข้อมูลเก่าใน localStorage (ถ้ามี) เข้า Google Sheets ครั้งเดียว
     async function migrateLocal() {
         let old = [];
         try { old = JSON.parse(localStorage.getItem('transactions')) || []; } catch (_) {}
         if (!old.length) return;
-        await api('/api/transactions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(old.map((t) => ({ type: t.amount < 0 ? 'expense' : 'income', text: t.text, amount: t.amount })))
-        });
+        await call({ action: 'add', items: old.map((t) => ({ type: t.amount < 0 ? 'expense' : 'income', text: t.text, amount: t.amount })) });
         localStorage.removeItem('transactions');
     }
 
     form.addEventListener('submit', addTransaction);
-    migrateLocal().catch(console.error).finally(() => load().catch((e) => alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.message)));
+    if (SCRIPT_URL.startsWith('http')) {
+        migrateLocal().catch(console.error).finally(() => load().catch((e) => alert(e.message)));
+    } else {
+        alert('ยังไม่ได้ตั้งค่า SCRIPT_URL ใน index.html');
+    }
 </script>
 
 </body>
