@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>บันทึกรายรับ - รายจ่าย (เชื่อม Google Sheets)</title>
+    <title>บันทึกรายรับ - รายจ่าย</title>
     <style>
         :root {
             --income-color: #2ecc71;
@@ -139,13 +139,13 @@
         <button class="btn" id="submit-btn">บันทึกรายการ</button>
     </form>
 
-    <h3 style="margin-top: 25px;">ประวัติรายการ (ในเครื่อง)</h3>
+    <h3 style="margin-top: 25px;">ประวัติรายการ</h3>
     <ul id="list" class="list"></ul>
 </div>
 
 <script>
-    // *** นำ URL จาก Google Apps Script มาวางแทนที่ข้อความด้านล่างนี้ ***
-    const SCRIPT_URL = 'ใส่_URL_ที่ได้จาก_APPS_SCRIPT_ที่นี่';
+    // *** วาง URL ของ Apps Script (Web app) ที่ได้หลัง Deploy ตรงนี้ ***
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzh7yFZcVjHrcERYPM4r6zesdKApwpbRfoDNqOfIKxkqiKnOIgGo5fHiju5Ur9W4kM5/exec';
 
     const balance = document.getElementById('balance');
     const money_plus = document.getElementById('money-plus');
@@ -157,89 +157,109 @@
     const amount = document.getElementById('amount');
     const submitBtn = document.getElementById('submit-btn');
 
-    let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+    let transactions = [];
+    const fmt = (n) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    // token เก็บในเบราว์เซอร์ของคุณเท่านั้น ถามครั้งแรกครั้งเดียว
+    function getToken(reset) {
+        if (reset) localStorage.removeItem('token');
+        let t = localStorage.getItem('token');
+        if (!t) {
+            t = prompt('ใส่รหัสผ่าน (TOKEN ที่ตั้งไว้ใน Apps Script)');
+            if (t) localStorage.setItem('token', t);
+        }
+        return t || '';
+    }
+
+    async function call(payload) {
+        // ใช้ text/plain เพื่อเลี่ยง CORS preflight ที่ Apps Script ไม่รองรับ
+        const res = payload
+            ? await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ ...payload, token: getToken() }) })
+            : await fetch(SCRIPT_URL + '?token=' + encodeURIComponent(getToken()));
+        const data = await res.json();
+        if (data.error === 'unauthorized') { getToken(true); throw new Error('รหัสผ่านไม่ถูกต้อง ลองใหม่อีกครั้ง'); }
+        if (data.error) throw new Error(data.error);
+        return data;
+    }
+
+    async function load() {
+        transactions = (await call()).transactions;
+        render();
+    }
 
     async function addTransaction(e) {
         e.preventDefault();
-        
-        const amtValue = parseFloat(amount.value);
-        const finalAmount = type.value === 'expense' ? -Math.abs(amtValue) : Math.abs(amtValue);
-
-        const transaction = {
-            id: Math.floor(Math.random() * 100000000),
-            type: type.value,
-            text: text.value,
-            amount: finalAmount
-        };
-
         submitBtn.disabled = true;
         submitBtn.innerText = 'กำลังบันทึกลง Google Sheets...';
-
         try {
-            if (SCRIPT_URL !== 'ใส่_URL_ที่ได้จาก_APPS_SCRIPT_ที่นี่') {
-                await fetch(SCRIPT_URL, {
-                    method: 'POST',
-                    mode: 'no-cors',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(transaction)
-                });
-            }
-
-            transactions.push(transaction);
-            addTransactionDOM(transaction);
-            updateValues();
-            localStorage.setItem('transactions', JSON.stringify(transactions));
-
+            await call({ action: 'add', type: type.value, text: text.value, amount: parseFloat(amount.value) });
             text.value = '';
             amount.value = '';
+            await load();
         } catch (error) {
-            alert('เกิดข้อผิดพลาดในการส่งข้อมูล: ' + error.message);
+            alert('เกิดข้อผิดพลาด: ' + error.message);
         } finally {
             submitBtn.disabled = false;
             submitBtn.innerText = 'บันทึกรายการ';
         }
     }
 
-    function addTransactionDOM(transaction) {
-        const sign = transaction.amount < 0 ? '-' : '+';
-        const item = document.createElement('li');
-        item.classList.add(transaction.amount < 0 ? 'expense' : 'income');
-
-        item.innerHTML = `
-            <span>${transaction.text}</span>
-            <div>
-                <span>${sign}฿${Math.abs(transaction.amount).toLocaleString('th-TH', {minimumFractionDigits: 2})}</span>
-                <button class="delete-btn" onclick="removeTransaction(${transaction.id})">ลบ</button>
-            </div>
-        `;
-        list.prepend(item);
+    async function removeTransaction(id) {
+        if (!confirm('ลบรายการนี้?')) return;
+        try {
+            await call({ action: 'delete', id });
+            await load();
+        } catch (error) {
+            alert('เกิดข้อผิดพลาด: ' + error.message);
+        }
     }
 
-    function updateValues() {
-        const amounts = transactions.map(t => t.amount);
-        const total = amounts.reduce((acc, item) => (acc += item), 0);
-        const income = amounts.filter(item => item > 0).reduce((acc, item) => (acc += item), 0);
-        const expense = (amounts.filter(item => item < 0).reduce((acc, item) => (acc += item), 0) * -1);
-
-        balance.innerText = `฿${total.toLocaleString('th-TH', {minimumFractionDigits: 2})}`;
-        money_plus.innerText = `+฿${income.toLocaleString('th-TH', {minimumFractionDigits: 2})}`;
-        money_minus.innerText = `-฿${expense.toLocaleString('th-TH', {minimumFractionDigits: 2})}`;
-    }
-
-    function removeTransaction(id) {
-        transactions = transactions.filter(t => t.id !== id);
-        localStorage.setItem('transactions', JSON.stringify(transactions));
-        init();
-    }
-
-    function init() {
+    function render() {
         list.innerHTML = '';
-        transactions.forEach(addTransactionDOM);
-        updateValues();
+        [...transactions].reverse().forEach((t) => {
+            const item = document.createElement('li');
+            item.classList.add(t.amount < 0 ? 'expense' : 'income');
+
+            const name = document.createElement('span');
+            name.textContent = t.text; // textContent กัน XSS
+
+            const right = document.createElement('div');
+            const amt = document.createElement('span');
+            amt.textContent = `${t.amount < 0 ? '-' : '+'}฿${fmt(Math.abs(t.amount))}`;
+            const del = document.createElement('button');
+            del.className = 'delete-btn';
+            del.type = 'button';
+            del.textContent = 'ลบ';
+            del.addEventListener('click', () => removeTransaction(t.id));
+            right.append(amt, del);
+
+            item.append(name, right);
+            list.append(item);
+        });
+
+        const amounts = transactions.map((t) => t.amount);
+        const income = amounts.filter((a) => a > 0).reduce((s, a) => s + a, 0);
+        const expense = -amounts.filter((a) => a < 0).reduce((s, a) => s + a, 0);
+        balance.innerText = `฿${fmt(income - expense)}`;
+        money_plus.innerText = `+฿${fmt(income)}`;
+        money_minus.innerText = `-฿${fmt(expense)}`;
     }
 
-    init();
+    // นำเข้าข้อมูลเก่าใน localStorage (ถ้ามี) เข้า Google Sheets ครั้งเดียว
+    async function migrateLocal() {
+        let old = [];
+        try { old = JSON.parse(localStorage.getItem('transactions')) || []; } catch (_) {}
+        if (!old.length) return;
+        await call({ action: 'add', items: old.map((t) => ({ type: t.amount < 0 ? 'expense' : 'income', text: t.text, amount: t.amount })) });
+        localStorage.removeItem('transactions');
+    }
+
     form.addEventListener('submit', addTransaction);
+    if (SCRIPT_URL.startsWith('http')) {
+        migrateLocal().catch(console.error).finally(() => load().catch((e) => alert(e.message)));
+    } else {
+        alert('ยังไม่ได้ตั้งค่า SCRIPT_URL ใน index.html');
+    }
 </script>
 
 </body>
