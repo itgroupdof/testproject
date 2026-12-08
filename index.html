@@ -245,15 +245,16 @@
     </div>
     <div id="inst-list"></div>
 
-    <h3 style="margin-top: 25px;">เพิ่มแผนผ่อนชำระ</h3>
+    <h3 style="margin-top: 25px;" id="inst-form-title">เพิ่มแผนผ่อนชำระ</h3>
     <form id="inst-form">
         <div class="form-control"><label for="inst-name">ชื่อสิ่งที่ผ่อน</label><input type="text" id="inst-name" placeholder="เช่น ผ่อนมือถือ, บัตรเครดิต" required></div>
         <div class="form-control"><label for="inst-category">หมวดรายจ่าย</label><select id="inst-category" required></select></div>
         <div class="form-control"><label for="inst-monthly-in">ยอดผ่อนต่อเดือน (บาท)</label><input type="number" id="inst-monthly-in" step="0.01" min="0.01" required></div>
         <div class="form-control"><label for="inst-months">จำนวนงวดทั้งหมด</label><input type="number" id="inst-months" step="1" min="1" max="600" required></div>
-        <div class="form-control"><label for="inst-prepaid">จ่ายไปแล้วกี่งวด (ก่อนเริ่มใช้ระบบนี้)</label><input type="number" id="inst-prepaid" step="1" min="0" value="0"></div>
+        <div class="form-control"><label for="inst-prepaid">จ่ายไปแล้วกี่งวด (ก่อนเริ่มใช้ระบบนี้)</label><input type="number" id="inst-prepaid" step="1" min="0" value="0"><small id="inst-paid-note" style="color:#7f8c8d;display:none"></small></div>
         <div class="form-control"><label for="inst-start">เดือนที่จ่ายงวดแรก</label><input type="month" id="inst-start" required></div>
         <button class="btn" id="inst-submit">บันทึกแผนผ่อน</button>
+        <button type="button" class="btn secondary" id="inst-cancel" style="display:none">ยกเลิกการแก้ไข</button>
     </form>
     </section>
 
@@ -568,9 +569,13 @@
             const meta = document.createElement('div'); meta.className = 'inst-meta';
             meta.textContent = `${p.category} • งวดละ ฿${fmt(p.monthly)} • จบ ${monthLabel(st.endMonth)}`;
             title.append(nm, meta);
+            const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'edit-btn'; edit.textContent = 'แก้ไข';
+            edit.addEventListener('click', () => startInstEdit(p));
             const del = document.createElement('button'); del.type = 'button'; del.className = 'delete-btn'; del.textContent = 'ลบแผน';
             del.addEventListener('click', () => removeInstallment(p));
-            head.append(title, del);
+            const actions = document.createElement('div'); actions.style.whiteSpace = 'nowrap';
+            actions.append(edit, del);
+            head.append(title, actions);
 
             const bar = document.createElement('div'); bar.className = 'bar' + (st.left === 0 ? ' done' : '');
             const fill = document.createElement('span'); fill.style.width = `${(st.paid / p.months) * 100}%`;
@@ -631,25 +636,62 @@
         }
     }
 
+    let instEditingId = null;
+    const instField = (id) => document.getElementById(id);
+
+    function resetInstForm() {
+        instEditingId = null;
+        instForm.reset();
+        instStart.value = nowKey();
+        instField('inst-form-title').textContent = 'เพิ่มแผนผ่อนชำระ';
+        instField('inst-submit').innerText = 'บันทึกแผนผ่อน';
+        instField('inst-cancel').style.display = 'none';
+        instField('inst-paid-note').style.display = 'none';
+        instForm.classList.remove('editing');
+    }
+
+    function startInstEdit(p) {
+        instEditingId = p.id;
+        instField('inst-name').value = p.name;
+        if (![...instCategory.options].some((o) => o.value === p.category)) {
+            const o = document.createElement('option'); o.value = o.textContent = p.category; instCategory.append(o);
+        }
+        instCategory.value = p.category;
+        instField('inst-monthly-in').value = p.monthly;
+        instField('inst-months').value = p.months;
+        instField('inst-prepaid').value = p.prepaid;
+        instStart.value = p.startMonth;
+        const viaSystem = transactions.filter((t) => t.ref === p.id).length;
+        const note = instField('inst-paid-note');
+        note.textContent = `ยังไม่นับงวดที่กด "จ่ายงวด" ผ่านระบบแล้ว ${viaSystem} งวด (แก้ได้จากประวัติรายการ)`;
+        note.style.display = 'block';
+        instField('inst-form-title').textContent = `แก้ไขแผนผ่อน: ${p.name}`;
+        instField('inst-submit').innerText = 'บันทึกการแก้ไข';
+        instField('inst-cancel').style.display = 'block';
+        instForm.classList.add('editing');
+        instForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
     async function addInstallment(e) {
         e.preventDefault();
-        const btn = document.getElementById('inst-submit');
+        const btn = instField('inst-submit');
+        const label = btn.innerText;
         btn.disabled = true;
         try {
-            await call({
-                action: 'addInstallment',
-                name: document.getElementById('inst-name').value,
+            const payload = {
+                name: instField('inst-name').value,
                 category: instCategory.value,
-                monthly: parseFloat(document.getElementById('inst-monthly-in').value),
-                months: parseInt(document.getElementById('inst-months').value, 10),
-                prepaid: parseInt(document.getElementById('inst-prepaid').value || '0', 10),
+                monthly: parseFloat(instField('inst-monthly-in').value),
+                months: parseInt(instField('inst-months').value, 10),
+                prepaid: parseInt(instField('inst-prepaid').value || '0', 10),
                 startMonth: instStart.value,
-            });
-            instForm.reset();
-            instStart.value = nowKey();
+            };
+            await call(instEditingId ? { action: 'updateInstallment', id: instEditingId, ...payload } : { action: 'addInstallment', ...payload });
+            resetInstForm();
             await load();
         } catch (error) {
             alert('เกิดข้อผิดพลาด: ' + error.message);
+            btn.innerText = label;
         } finally {
             btn.disabled = false;
         }
@@ -779,6 +821,7 @@
     chartType.addEventListener('change', () => renderCharts(lastTotals.income, lastTotals.expense));
     cancelBtn.addEventListener('click', resetForm);
     instForm.addEventListener('submit', addInstallment);
+    instField('inst-cancel').addEventListener('click', resetInstForm);
     form.addEventListener('submit', addTransaction);
     load().catch((e) => alert(e.message));
 </script>
