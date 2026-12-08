@@ -143,16 +143,23 @@ function doPost(e) {
         return json_({ ok: true });
       }
       case 'addInstallment': {
-        const name = String(body.name || '').trim().slice(0, 100);
-        const category = String(body.category || '').trim().slice(0, 100);
-        const monthly = Math.round(Math.abs(Number(body.monthly)) * 100) / 100;
-        const months = Math.floor(Number(body.months));
-        const prepaid = Math.max(0, Math.floor(Number(body.prepaid) || 0));
-        const startMonth = String(body.startMonth || '');
-        if (!name || !category || !(monthly > 0) || !(months >= 1 && months <= 600) || prepaid > months || !/^\d{4}-\d{2}$/.test(startMonth)) {
-          return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
-        }
-        instSheet_().appendRow([Utilities.getUuid(), name, category, monthly, months, prepaid, startMonth]);
+        const v = validateInstallment_(body);
+        if (!v) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = instSheet_();
+        sh.appendRow([Utilities.getUuid(), v.name, v.category, v.monthly, v.months, v.prepaid, v.startMonth]);
+        sh.getRange(sh.getLastRow(), 7).setNumberFormat('@');
+        return json_({ ok: true });
+      }
+      case 'updateInstallment': {
+        const v = validateInstallment_(body);
+        if (!v) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = instSheet_();
+        const last = sh.getLastRow();
+        const ids = last < 2 ? [] : sh.getRange(1, 1, last, 1).getValues().map(r => String(r[0]));
+        const idx = ids.indexOf(String(body.id));
+        if (idx < 1) return json_({ error: 'ไม่พบแผนผ่อน' });
+        sh.getRange(idx + 1, 7).setNumberFormat('@');
+        sh.getRange(idx + 1, 2, 1, 6).setValues([[v.name, v.category, v.monthly, v.months, v.prepaid, v.startMonth]]);
         return json_({ ok: true });
       }
       case 'deleteInstallment':
@@ -180,6 +187,17 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function validateInstallment_(b) {
+  const name = String(b.name || '').trim().slice(0, 100);
+  const category = String(b.category || '').trim().slice(0, 100);
+  const monthly = Math.round(Math.abs(Number(b.monthly)) * 100) / 100;
+  const months = Math.floor(Number(b.months));
+  const prepaid = Math.max(0, Math.floor(Number(b.prepaid) || 0));
+  const startMonth = String(b.startMonth || '');
+  if (!name || !category || !(monthly > 0) || !(months >= 1 && months <= 600) || prepaid > months || !/^\d{4}-\d{2}$/.test(startMonth)) return null;
+  return { name, category, monthly, months, prepaid, startMonth };
 }
 
 function deleteById_(sh, id) {
