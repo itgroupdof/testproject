@@ -217,6 +217,7 @@ async function api(payload, conn = store) {
     data = await (await fetch(conn.url, { method: 'POST', body: JSON.stringify({ ...payload, token: conn.token }) })).json();
   } catch (_) { throw new Error('ติดต่อ Google Sheet ไม่ได้ ตรวจอินเทอร์เน็ตหรือ URL แล้วลองใหม่'); }
   if (data.error === 'unauthorized') throw new Error('รหัสผ่านไม่ถูกต้อง หรือยังไม่ได้ตั้ง TOKEN ใน Apps Script');
+  if (data.error === 'unknown action') throw new Error('รหัสผ่านถูกแล้ว แต่ Apps Script ของ URL นี้เป็นรุ่นเก่า ต้องวาง Code.gs รุ่นใหม่ แล้ว Deploy > Manage deployments > Edit > New version');
   if (data.error) throw new Error(data.error);
   return data;
 }

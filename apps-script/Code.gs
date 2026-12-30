@@ -7,7 +7,8 @@
  * ชีต installments: id | name | category | monthly | months | prepaid | start_month  (แผนผ่อนชำระ)
  *   - งวดที่จ่ายแล้ว = prepaid + จำนวนรายการใน transactions ที่คอลัมน์ ref = id ของแผน
  */
-const TOKEN = 'ใส่รหัสผ่านของคุณตรงนี้';
+const DEFAULT_TOKEN = 'ใส่รหัสผ่านของคุณตรงนี้'; // ห้ามแก้บรรทัดนี้
+const TOKEN = 'ใส่รหัสผ่านของคุณตรงนี้';        // แก้บรรทัดนี้ (อย่างน้อย 8 ตัว)
 
 const TX_SHEET = 'transactions';
 const TX_HEADERS = ['id', 'date', 'type', 'text', 'amount', 'category', 'ref'];
@@ -15,12 +16,27 @@ const CAT_SHEET = 'categories';
 const CAT_HEADERS = ['id', 'type', 'name'];
 const INST_SHEET = 'installments';
 const INST_HEADERS = ['id', 'name', 'category', 'monthly', 'months', 'prepaid', 'start_month'];
+const PAWN_SHEET = 'pawns';
+const PAWN_HEADERS = ['id', 'item', 'shop', 'principal', 'due', 'closed'];
+const PAWN_CATEGORY = 'ผ่อนชำระ'; // หมวดเดียวกับรายการจำนำเก่า แท็บสรุปจึงรวมยอดถูก
 
 const DEFAULT_CATEGORIES = [
-  ['expense', 'อาหาร'], ['expense', 'เดินทาง'], ['expense', 'ที่พัก/ค่าน้ำค่าไฟ'],
-  ['expense', 'ช้อปปิ้ง'], ['expense', 'สุขภาพ'], ['expense', 'บันเทิง'], ['expense', 'อื่น ๆ'],
-  ['income', 'เงินเดือน'], ['income', 'โบนัส'], ['income', 'รายได้เสริม'], ['income', 'อื่น ๆ'],
+  ...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ค่าโทรศัพท์', 'ผ่อนชำระ', 'บัตรเครดิต', 'เบิก/ยืม (รอคืน)', 'เก็บเข้าคลัง', 'อื่น ๆ'].map(n => ['expense', n]),
+  ...['เงินเดือน', 'รับคืน', 'ขายของ', 'อื่น ๆ'].map(n => ['income', n]),
 ];
+
+function tz_() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+}
+
+function isDay_(s) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+}
+
+// 'yyyy-MM-dd' -> Date; ไม่ส่งวันที่มา = ตอนนี้
+function parseDate_(s) {
+  return isDay_(s) ? Utilities.parseDate(s, tz_(), 'yyyy-MM-dd') : new Date();
+}
 
 function txSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -48,8 +64,35 @@ function instSheet_() {
   return sh;
 }
 
+// ของที่จำนำไว้: due = วันครบกำหนด, closed = วันที่ไถ่คืน (ว่าง = ยังจำนำอยู่)
+function pawnSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(PAWN_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(PAWN_SHEET);
+    sh.appendRow(PAWN_HEADERS);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function dateStr_(v) {
+  if (v && typeof v.getTime === 'function') return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  return String(v || '');
+}
+
+function money_(v) {
+  return Math.round(Math.abs(Number(v)) * 100) / 100;
+}
+
+function rowById_(sh, id) {
+  const last = sh.getLastRow();
+  const idx = last < 2 ? -1 : sh.getRange(1, 1, last, 1).getValues().map(r => String(r[0])).indexOf(String(id));
+  return idx < 1 ? 0 : idx + 1;
+}
+
 function monthStr_(v) {
-  if (v && typeof v.getTime === 'function') return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM');
+  if (v && typeof v.getTime === 'function') return Utilities.formatDate(v, tz_(), 'yyyy-MM');
   return String(v || '');
 }
 
@@ -65,16 +108,29 @@ function catSheet_() {
   return sh;
 }
 
+// กันข้อความที่ขึ้นต้นด้วย = + - @ กลายเป็นสูตรใน Sheets
+function safe_(v, max) {
+  const s = String(v || '').trim().slice(0, max);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function doGet(e) {
-  if (!e || !e.parameter || e.parameter.token !== TOKEN) return json_({ error: 'unauthorized' });
+function doGet() {
+  return json_({ ok: true }); // ข้อมูลทั้งหมดขอผ่าน doPost เท่านั้น รหัสผ่านจะได้ไม่ค้างอยู่ใน URL
+}
+
+function authorized_(token) {
+  return TOKEN !== DEFAULT_TOKEN && TOKEN.length >= 8 && token === TOKEN;
+}
+
+function list_() {
   const txRows = txSheet_().getDataRange().getValues().slice(1);
   const catRows = catSheet_().getDataRange().getValues().slice(1);
-  const tz = Session.getScriptTimeZone();
+  const tz = tz_();
   return json_({
     transactions: txRows.filter(r => r[0]).map(r => ({
       id: String(r[0]),
@@ -90,13 +146,18 @@ function doGet(e) {
       id: String(r[0]), name: r[1], category: r[2], monthly: Number(r[3]),
       months: Number(r[4]), prepaid: Number(r[5]) || 0, startMonth: monthStr_(r[6]),
     })),
+    pawns: pawnSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
+      id: String(r[0]), item: String(r[1]), shop: String(r[2] || ''), principal: Number(r[3]), due: dateStr_(r[4]), closed: dateStr_(r[5]),
+    })),
   });
 }
 
 function doPost(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); } catch (_) { return json_({ error: 'bad json' }); }
-  if (body.token !== TOKEN) return json_({ error: 'unauthorized' });
+  if (!authorized_(body.token)) return json_({ error: 'unauthorized' });
+
+  if (body.action === 'list') return list_();
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -108,10 +169,10 @@ function doPost(e) {
         let n = 0;
         items.forEach(t => {
           const amount = Math.round(Math.abs(Number(t.amount)) * 100) / 100;
-          const text = String(t.text || '').trim().slice(0, 200);
+          const text = safe_(t.text, 200);
           const category = String(t.category || '').trim().slice(0, 100);
           if (!['income', 'expense'].includes(t.type) || !category || !(amount > 0)) return;
-          sh.appendRow([Utilities.getUuid(), new Date(), t.type, text, amount, category]);
+          sh.appendRow([Utilities.getUuid(), parseDate_(t.date), t.type, text, amount, category]);
           n++;
         });
         return json_(n ? { inserted: n } : { error: 'ข้อมูลไม่ถูกต้อง' });
@@ -119,14 +180,14 @@ function doPost(e) {
       case 'update': {
         const sh = txSheet_();
         const amount = Math.round(Math.abs(Number(body.amount)) * 100) / 100;
-        const text = String(body.text || '').trim().slice(0, 200);
+        const text = safe_(body.text, 200);
         const category = String(body.category || '').trim().slice(0, 100);
         if (!['income', 'expense'].includes(body.type) || !category || !(amount > 0)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
         const last = sh.getLastRow();
         const ids = last < 2 ? [] : sh.getRange(1, 1, last, 1).getValues().map(r => String(r[0]));
         const idx = ids.indexOf(String(body.id));
         if (idx < 1) return json_({ error: 'ไม่พบรายการ' });
-        // คอลัมน์ 3-6 = type, text, amount, category (คงวันที่เดิมไว้)
+        if (body.date) sh.getRange(idx + 1, 2).setValue(parseDate_(body.date));
         sh.getRange(idx + 1, 3, 1, 4).setValues([[body.type, text, amount, category]]);
         return json_({ ok: true });
       }
@@ -177,6 +238,36 @@ function doPost(e) {
         tx.appendRow([Utilities.getUuid(), new Date(), 'expense', isl[1] + ' (งวด ' + (paid + 1) + '/' + months + ')', Number(isl[3]), isl[2], String(body.id)]);
         return json_({ ok: true });
       }
+      case 'addPawn':
+      case 'updatePawn': {
+        const item = safe_(body.item, 100), shop = safe_(body.shop, 100), principal = money_(body.principal);
+        if (!item || !(principal > 0) || !isDay_(body.due)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = pawnSheet_();
+        if (body.action === 'addPawn') {
+          sh.appendRow([Utilities.getUuid(), item, shop, principal, parseDate_(body.due), '']);
+          return json_({ ok: true });
+        }
+        const row = rowById_(sh, body.id);
+        if (!row) return json_({ error: 'ไม่พบรายการจำนำ' });
+        sh.getRange(row, 2, 1, 4).setValues([[item, shop, principal, parseDate_(body.due)]]);
+        return json_({ ok: true });
+      }
+      case 'payPawn':
+      case 'redeemPawn': {
+        const redeem = body.action === 'redeemPawn';
+        const sh = pawnSheet_(), row = rowById_(sh, body.id), amount = money_(body.amount), principal = money_(body.principal);
+        if (!row) return json_({ error: 'ไม่พบรายการจำนำ' });
+        if (!(amount > 0) || !isDay_(body.date) || (!redeem && (!isDay_(body.due) || !(principal > 0)))) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const p = sh.getRange(row, 1, 1, 6).getValues()[0];
+        if (p[5]) return json_({ error: 'ไถ่คืนไปแล้ว' });
+        txSheet_().appendRow([Utilities.getUuid(), parseDate_(body.date), 'expense', (redeem ? 'ไถ่คืน ' : 'ดอกจำนำ ') + p[1], amount, PAWN_CATEGORY, String(body.id)]);
+        if (redeem) sh.getRange(row, 6).setValue(parseDate_(body.date));
+        else sh.getRange(row, 4, 1, 2).setValues([[principal, parseDate_(body.due)]]);
+        return json_({ ok: true });
+      }
+      case 'deletePawn':
+        deleteById_(pawnSheet_(), body.id);
+        return json_({ ok: true });
       case 'deleteCategory':
         // รายการเก่าที่ใช้หมวดหมู่นี้ยังอยู่ครบ (เก็บชื่อหมวดไว้ในรายการ)
         deleteById_(catSheet_(), body.id);

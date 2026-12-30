@@ -343,7 +343,12 @@
     }
 
     async function load() {
-        const data = await call();
+        let data;
+        try { data = await call({ action: 'list' }); }
+        catch (e) {
+            if (e.message !== 'unknown action') throw e;
+            data = await call(); // Code.gs รุ่นเก่า อ่านข้อมูลผ่าน GET
+        }
         transactions = data.transactions;
         categories = data.categories || [];
         installments = data.installments || [];
