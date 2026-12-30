@@ -17,7 +17,7 @@ const CAT_HEADERS = ['id', 'type', 'name'];
 const INST_SHEET = 'installments';
 const INST_HEADERS = ['id', 'name', 'category', 'monthly', 'months', 'prepaid', 'start_month'];
 const PAWN_SHEET = 'pawns';
-const PAWN_HEADERS = ['id', 'item', 'shop', 'principal', 'due', 'closed'];
+const PAWN_HEADERS = ['id', 'item', 'shop', 'principal', 'due', 'closed', 'redeem_amount'];
 const PAWN_CATEGORY = 'ผ่อนชำระ'; // หมวดเดียวกับรายการจำนำเก่า แท็บสรุปจึงรวมยอดถูก
 
 // กระเป๋าแยกจากบัญชีหลัก: ยอดแต่ละกระเป๋า = ผลรวม amount (บวก = ใส่, ลบ = เอาออก)
@@ -80,6 +80,7 @@ function pawnSheet_() {
     sh.appendRow(PAWN_HEADERS);
     sh.setFrozenRows(1);
   }
+  if (!sh.getRange(1, 7).getValue()) sh.getRange(1, 7).setValue('redeem_amount'); // ชีตที่สร้างก่อนมีคอลัมน์ยอดไถ่
   return sh;
 }
 
@@ -176,7 +177,7 @@ function list_() {
       months: Number(r[4]), prepaid: Number(r[5]) || 0, startMonth: monthStr_(r[6]),
     })),
     pawns: pawnSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
-      id: String(r[0]), item: String(r[1]), shop: String(r[2] || ''), principal: Number(r[3]), due: dateStr_(r[4]), closed: dateStr_(r[5]),
+      id: String(r[0]), item: String(r[1]), shop: String(r[2] || ''), principal: Number(r[3]), due: dateStr_(r[4]), closed: dateStr_(r[5]), redeemAmount: Number(r[6] || 0),
     })),
   });
 }
@@ -320,9 +321,12 @@ function doPost(e) {
         if (!(amount > 0) || !isDay_(body.date) || (!redeem && (!isDay_(body.due) || !(principal > 0)))) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
         const p = sh.getRange(row, 1, 1, 6).getValues()[0];
         if (p[5]) return json_({ error: 'ไถ่คืนไปแล้ว' });
-        txSheet_().appendRow([Utilities.getUuid(), parseDate_(body.date), 'expense', (redeem ? 'ไถ่คืน ' : 'ดอกจำนำ ') + p[1], amount, PAWN_CATEGORY, String(body.id)]);
-        if (redeem) sh.getRange(row, 6).setValue(parseDate_(body.date));
-        else sh.getRange(row, 4, 1, 2).setValues([[principal, parseDate_(body.due)]]);
+        // ไถ่คืน: บันทึกไว้ในชีต pawns เท่านั้น ไม่สร้างรายการรายรับรายจ่าย
+        if (redeem) sh.getRange(row, 6, 1, 2).setValues([[parseDate_(body.date), amount]]);
+        else {
+          txSheet_().appendRow([Utilities.getUuid(), parseDate_(body.date), 'expense', 'ดอกจำนำ ' + p[1], amount, PAWN_CATEGORY, String(body.id)]);
+          sh.getRange(row, 4, 1, 2).setValues([[principal, parseDate_(body.due)]]);
+        }
         return json_({ ok: true });
       }
       case 'deletePawn':

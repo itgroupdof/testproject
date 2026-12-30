@@ -504,7 +504,7 @@ function pawns() {
     el('section', { class: 'card' }, el('p', { class: 'mute' }, 'เงินต้นที่จำนำอยู่'), el('b', { class: 'num', style: 'font-size:22px' }, baht(open.reduce((s, p) => s + p.principal, 0)))),
     el('section', { class: 'card' }, ...(list.length ? list.map((p) => el('div', { class: 'plan' },
       el('div', { class: 'head' }, el('b', {}, p.item), p.closed ? el('span', { class: 'mute' }, 'ไถ่คืนแล้ว') : el('button', { class: 'link', 'aria-label': 'แก้ไข ' + p.item, onclick: () => openPawn(p) }, 'แก้ไข')),
-      p.closed ? el('p', { class: 'mute' }, `ไถ่เมื่อ ${dayLabel(p.closed)} · จ่ายผ่านระบบ ${baht(paid(p))}`) : el('div', {},
+      p.closed ? el('p', { class: 'mute' }, `ไถ่เมื่อ ${dayLabel(p.closed)}${p.redeemAmount ? ` · ยอดไถ่ ${baht(p.redeemAmount)}` : ''}${paid(p) ? ` · จ่ายผ่านระบบ ${baht(paid(p))}` : ''}`) : el('div', {},
         el('p', {}, `ครบกำหนด ${dayLabel(p.due)} · `, el('b', { class: daysLeft(p.due) <= 7 ? 'out' : daysLeft(p.due) <= 30 ? 'soon' : 'in' }, dueText(p.due))),
         el('p', { class: 'mute' }, `เงินต้น ${baht(p.principal)} · จ่ายผ่านระบบ ${baht(paid(p))}${p.shop ? ' · ' + p.shop : ''}`),
         el('div', { class: 'acts', style: 'margin-top:10px' }, el('button', { class: 'btn', onclick: () => openWpay(p, false) }, 'จ่ายดอก'), el('button', { class: 'btn line', onclick: () => openWpay(p, true) }, 'ไถ่คืน')))))
@@ -610,8 +610,9 @@ $('pawn-form').addEventListener('submit', (e) => {
 $('w-del').addEventListener('click', () => { if (confirm('ลบรายการจำนำนี้? รายจ่ายที่บันทึกไปแล้วยังอยู่ครบ')) submit($('pawn-form'), { action: 'deletePawn', id: editing.id }, 'ลบแล้ว'); });
 let redeeming = false;
 function openWpay(p, redeem) {
+  if (redeem && p.redeemAmount === undefined) return toast('ต้องอัปเดต Apps Script ก่อนกดไถ่คืน');
   editing = p; redeeming = redeem;
-  $('wpay-title').textContent = `${redeem ? 'ไถ่คืน' : 'จ่ายดอก'} ${p.item}`; $('y-label').textContent = redeem ? 'ยอดไถ่ รวมดอก (บาท)' : 'ยอดที่จ่าย (บาท)';
+  $('wpay-title').textContent = `${redeem ? 'ไถ่คืน' : 'จ่ายดอก'} ${p.item}`; $('y-label').textContent = redeem ? 'ยอดไถ่ รวมดอก (บาท) · บันทึกไว้เฉย ๆ ไม่นับเป็นรายจ่าย' : 'ยอดที่จ่าย (บาท)';
   $('y-amount').value = ''; $('y-date').value = today(); $('y-due').value = ''; $('y-principal').value = p.principal;
   $('y-next').hidden = redeem; $('y-due').required = $('y-principal').required = !redeem;
   $('wpay-form').querySelector('.err').hidden = true; $('wpay').showModal(); $('y-amount').focus();
@@ -671,7 +672,7 @@ function demoApi(b) {
     const id = () => 'd' + Math.random().toString(36).slice(2);
     D = { transactions: [], categories: [...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ผ่อนชำระ', LOAN, SAVE, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'expense', name })), ...['เงินเดือน', BACK, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'income', name }))],
       funds: ['กระเป๋าตังโบนัส', 'เงินเก็บสามี', 'เงินขายพระ'].map((name, i) => ({ id: 'f' + i, name })), fundMoves: [{ id: 'm1', fundId: 'f0', date: today(), text: 'โบนัสปลายปี', amount: 30000 }],
-      installments: [{ id: 'plan', name: 'โทรศัพท์', category: 'ผ่อนชำระ', monthly: 1500, months: 10, prepaid: 3, startMonth: shift(nowKey(), -3) }], pawns: [{ id: 'pawn', item: 'สร้อย', shop: 'ร้านตัวอย่าง', principal: 10000, due: `${shift(nowKey(), 1)}-10`, closed: '' }] };
+      installments: [{ id: 'plan', name: 'โทรศัพท์', category: 'ผ่อนชำระ', monthly: 1500, months: 10, prepaid: 3, startMonth: shift(nowKey(), -3) }], pawns: [{ id: 'pawn', redeemAmount: 0, item: 'สร้อย', shop: 'ร้านตัวอย่าง', principal: 10000, due: `${shift(nowKey(), 1)}-10`, closed: '' }] };
     for (let i = 13; i >= 0; i--) [['เงินเดือน', '', 25000], ['กองกลาง', '', -3000], ['เดินทาง', 'รถไฟฟ้า', -1800 - i * 40], ['ค่ากิน', 'ข้าว', -4200 + i * 130], [LOAN, 'สำรองที่ทำงาน', -1000 - (i % 4) * 500], [BACK, '', 700], [SAVE, '', -3000], ['อื่น ๆ', 'ของใช้', -900 - (i % 5) * 700]]
       .forEach(([category, text, amount], j) => D.transactions.push({ id: id(), date: `${shift(nowKey(), -i)}-${pad(j * 3 + 1)}`, category, text, amount, ref: '' }));
   }
@@ -688,7 +689,7 @@ function demoApi(b) {
     payInstallment: () => { const p = D.installments.find((x) => x.id === b.id); tx.push({ id: rid, date: today(), text: p.name, category: p.category, amount: -p.monthly, ref: p.id }); },
     addPawn: () => D.pawns.push({ ...b, id: rid, closed: '' }), updatePawn: () => Object.assign(D.pawns.find((p) => p.id === b.id), b), deletePawn: () => drop(D.pawns),
     payPawn: () => { const p = D.pawns.find((x) => x.id === b.id); Object.assign(p, { due: b.due, principal: b.principal }); tx.push({ id: rid, date: b.date, text: 'ดอกจำนำ ' + p.item, category: 'ผ่อนชำระ', amount: -b.amount, ref: p.id }); },
-    redeemPawn: () => { const p = D.pawns.find((x) => x.id === b.id); p.closed = b.date; tx.push({ id: rid, date: b.date, text: 'ไถ่คืน ' + p.item, category: 'ผ่อนชำระ', amount: -b.amount, ref: p.id }); } }[b.action] || (() => {}))();
+    redeemPawn: () => { const p = D.pawns.find((x) => x.id === b.id); p.closed = b.date; p.redeemAmount = b.amount; } }[b.action] || (() => {}))();
   return Promise.resolve(structuredClone(D));
 }
 boot();
