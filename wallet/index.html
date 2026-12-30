@@ -123,6 +123,10 @@ summary.cat::-webkit-details-marker{display:none}
 [data-shop] nav,[data-shop] header .hero{display:none}
 [data-shop] body{padding-bottom:24px}
 [data-shop] header .wrap{padding-bottom:12px}
+/* ร้านขายพระเป็นอีกหน้าจอ: ไม่มีปุ่มสลับบัญชี และใช้สีทองน้ำตาลของตัวเอง */
+:root[data-who=shop]{--ink:#2b1d0e;--mute:#7a6650;--line:#eadfc9;--bg:#fbf6ec;--brand:#8a5a12;--soft:#f6ead0;--grid:#e8dcc2}
+[data-who=shop] #who{display:none}
+[data-who=shop] header{background:linear-gradient(135deg,#6b430b,#a8741f)}
 </style>
 </head>
 <body>
@@ -236,7 +240,7 @@ const $ = (id) => document.getElementById(id);
 const LOAN = 'เบิก/ยืม (รอคืน)', BACK = 'รับคืน', SAVE = 'เก็บเข้าคลัง', ADJ = 'ปรับยอด';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // แต่ละคนมี Google Sheet, Web app URL และรหัสผ่านของตัวเอง; ฉัน ใช้คีย์เดิม เครื่องที่เชื่อมไว้แล้วจึงไม่ต้องกรอกใหม่
-const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'อ้วน', key: 'wallet.husband', color: '#1668c1' }, shop: { name: 'ร้านขายพระ', tab: 'ขายพระ', key: 'wallet.shop', color: '#1668c1' } };
+const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'อ้วน', key: 'wallet.husband', color: '#1668c1' }, shop: { name: 'ร้านขายพระ', tab: 'ขายพระ', key: 'wallet.shop', color: '#6b430b' } };
 const WHO = ['husband', 'shop'].includes(new URLSearchParams(location.search).get('who')) ? new URLSearchParams(location.search).get('who') : 'me';
 const KEY = PEOPLE[WHO].key;
 const MY_URL = 'https://script.google.com/macros/s/AKfycbzh7yFZcVjHrcERYPM4r6zesdKApwpbRfoDNqOfIKxkqiKnOIgGo5fHiju5Ur9W4kM5/exec'; // URL ของหน้าแรก กันสามีต่อชีตเดียวกัน
