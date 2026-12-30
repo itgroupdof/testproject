@@ -88,7 +88,7 @@ label input,label select{color:var(--ink);font-size:16px}
 .pie{position:relative;width:190px;height:190px;border-radius:50%;margin:4px auto 14px}
 .pie::after{content:'';position:absolute;inset:44px;border-radius:50%;background:var(--card)}
 .pie b{position:absolute;inset:0;display:grid;place-content:center;z-index:1;font-size:17px}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}.cat .nm{display:block}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:9;max-width:90vw}
 #setup{max-width:440px;margin:8vh auto;padding:0 16px}
 #setup h1{font-size:26px;margin-bottom:4px}
@@ -303,7 +303,7 @@ function home() {
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
       cats.length ? el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายจ่ายตามหมวด', style: `background:conic-gradient(${slices})` }, el('b', { class: 'num' }, baht(out))) : null,
       ...(cats.length ? cats.map(([c, v], i) => el('button', { class: 'cat', onclick: () => { filterCat = c; query = ''; go('list'); } },
-        el('span', {}, el('span', {}, el('i', { class: 'dot', style: `background:${color(i)}` }), c), el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute' }, Math.round(v / out * 100) + '%'))),
+        el('span', {}, el('span', { class: 'nm' }, el('i', { class: 'dot', style: `background:${color(i)}` }), c), el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute' }, Math.round(v / out * 100) + '%'))),
         el('span', { class: 'bar' }, el('i', { style: `width:${v / max * 100}%;background:${color(i)}` }))))
         : [el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายจ่าย กด “+ จด” เพื่อเริ่ม')])),
     el('div', { class: 'cols', style: 'align-content:start' },
