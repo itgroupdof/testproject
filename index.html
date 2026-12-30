@@ -339,7 +339,7 @@
         <div class="form-control"><label for="inst-category">หมวดรายจ่าย</label><select id="inst-category" required></select></div>
         <div class="form-control"><label for="inst-monthly-in">ยอดผ่อนต่อเดือน (บาท)</label><input type="number" id="inst-monthly-in" step="0.01" min="0.01" required></div>
         <div class="form-control"><label for="inst-months">จำนวนงวดทั้งหมด</label><input type="number" id="inst-months" step="1" min="1" max="600" required></div>
-        <div class="form-control"><label for="inst-prepaid">จ่ายไปแล้วกี่งวด (ก่อนเริ่มใช้ระบบนี้)</label><input type="number" id="inst-prepaid" step="1" min="0" value="0"><small id="inst-paid-note" style="color:#7f8c8d;display:none"></small></div>
+        <div class="form-control" hidden><label for="inst-prepaid">จ่ายไปแล้วกี่งวด (ก่อนเริ่มใช้ระบบนี้)</label><input type="number" id="inst-prepaid" step="1" min="0" value="0"><small id="inst-paid-note" style="color:#7f8c8d;display:none"></small></div>
         <div class="form-control"><label for="inst-start">เดือนที่จ่ายงวดแรก</label><input type="month" id="inst-start" required></div>
         <button class="btn" id="inst-submit">บันทึกแผนผ่อน</button>
         <button type="button" class="btn secondary" id="inst-cancel" style="display:none">ยกเลิกการแก้ไข</button>
@@ -808,9 +808,10 @@
                 item.style.cssText = 'display:flex;align-items:center;gap:6px;padding:6px 0;font-size:0.85rem';
                 const tick = document.createElement('input'); tick.type = 'checkbox'; tick.style.cssText = 'width:20px;height:20px;flex:none';
                 tick.checked = i <= st.paid;
-                // ติ๊กได้ทีละงวดตามลำดับ และยกเลิกได้เฉพาะงวดล่าสุด
-                tick.disabled = !(i === st.paid + 1 || (i === st.paid && i > viaSystem));
-                tick.addEventListener('change', () => tickInstallment(p, (tick.checked ? i : i - 1) - viaSystem, checks));
+                // ติ๊กงวดไหน งวดนั้นเป็นงวดล่าสุด (งวดก่อนหน้านับว่าจ่ายแล้ว) กดงวดล่าสุดซ้ำเพื่อถอยหนึ่งงวด
+                const target = i === st.paid ? i - 1 : i;
+                tick.disabled = target < viaSystem;
+                tick.addEventListener('change', () => tickInstallment(p, target - viaSystem, checks));
                 const [y, m] = addMonths(p.startMonth, i - 1).split('-').map(Number);
                 item.append(tick, `${i}. ${new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })}`);
                 checks.append(item);
@@ -896,7 +897,7 @@
                 category: instCategory.value,
                 monthly: parseFloat(instField('inst-monthly-in').value),
                 months: parseInt(instField('inst-months').value, 10),
-                prepaid: parseInt(instField('inst-prepaid').value || '0', 10),
+                prepaid: Math.min(parseInt(instField('inst-prepaid').value || '0', 10), parseInt(instField('inst-months').value, 10)),
                 startMonth: instStart.value,
             };
             await call(instEditingId ? { action: 'updateInstallment', id: instEditingId, ...payload } : { action: 'addInstallment', ...payload });
