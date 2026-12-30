@@ -85,6 +85,10 @@ label input,label select{color:var(--ink);font-size:16px}
 #who [aria-current]{background:#fff;color:var(--ink)}
 #setup{padding-bottom:16px}
 :root[data-who=husband]{--brand:#1f3f6e}
+.pie{position:relative;width:190px;height:190px;border-radius:50%;margin:4px auto 14px}
+.pie::after{content:'';position:absolute;inset:44px;border-radius:50%;background:var(--card)}
+.pie b{position:absolute;inset:0;display:grid;place-content:center;z-index:1;font-size:17px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:9;max-width:90vw}
 #setup{max-width:440px;margin:8vh auto;padding:0 16px}
 #setup h1{font-size:26px;margin-bottom:4px}
@@ -284,6 +288,10 @@ function home() {
   const list = inMonth(month), by = {}, out = total(list, -1);
   list.filter((t) => real(t) && t.amount < 0).forEach((t) => { by[t.category] = (by[t.category] || 0) - t.amount; });
   const cats = Object.entries(by).sort((a, b) => b[1] - a[1]), max = cats.length ? cats[0][1] : 1;
+  const colors = ['#3b6fd4', '#e0479e', '#f59e0b', '#14b8a6', '#8b5cf6', '#e5484d', '#65a30d', '#64748b'];
+  const color = (i) => colors[Math.min(i, colors.length - 1)];
+  let turn = 0;
+  const slices = cats.map(([, v], i) => `${color(i)} ${turn}% ${turn += v / out * 100}%`).join(',');
   const lent = sumCat(LOAN, -1), back = sumCat(BACK, 1);
   const due = S.installments.map((p) => [p, planState(p)]).filter(([, s]) => s.left > 0);
   const urgent = (S.pawns || []).filter((p) => !p.closed && daysLeft(p.due) <= 30).sort((a, b) => a.due.localeCompare(b.due));
@@ -293,9 +301,10 @@ function home() {
     el('section', { class: 'card wide' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
       el('div', { class: 'key' }, el('span', {}, el('i', { style: 'background:var(--in)' }), 'รายรับ'), el('span', {}, el('i', { style: 'background:var(--out)' }), 'รายจ่าย'))), trend()),
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
-      ...(cats.length ? cats.map(([c, v]) => el('button', { class: 'cat', onclick: () => { filterCat = c; query = ''; go('list'); } },
-        el('span', {}, c, el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute' }, Math.round(v / out * 100) + '%'))),
-        el('span', { class: 'bar' }, el('i', { style: `width:${v / max * 100}%` }))))
+      cats.length ? el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายจ่ายตามหมวด', style: `background:conic-gradient(${slices})` }, el('b', { class: 'num' }, baht(out))) : null,
+      ...(cats.length ? cats.map(([c, v], i) => el('button', { class: 'cat', onclick: () => { filterCat = c; query = ''; go('list'); } },
+        el('span', {}, el('span', {}, el('i', { class: 'dot', style: `background:${color(i)}` }), c), el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute' }, Math.round(v / out * 100) + '%'))),
+        el('span', { class: 'bar' }, el('i', { style: `width:${v / max * 100}%;background:${color(i)}` }))))
         : [el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายจ่าย กด “+ จด” เพื่อเริ่ม')])),
     el('div', { class: 'cols', style: 'align-content:start' },
       el('section', { class: 'card' }, el('h2', {}, 'เบิก/ยืมและเงินเก็บ (สะสม)'),
