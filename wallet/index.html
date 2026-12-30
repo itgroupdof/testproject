@@ -79,6 +79,12 @@ label input,label select{color:var(--ink);font-size:16px}
 .plan{border-top:1px solid var(--line);padding:14px 0}
 .plan:first-child{border:0;padding-top:0}
 .plan .bar{margin:10px 0 6px}
+#who{background:var(--brand);padding:10px 16px 0}
+#who div{max-width:360px;margin:auto;display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#0003;padding:4px;border-radius:14px}
+#who a{display:grid;place-items:center;min-height:44px;border-radius:11px;color:#fff;font-weight:600;text-decoration:none}
+#who [aria-current]{background:#fff;color:var(--ink)}
+#setup{padding-bottom:16px}
+:root[data-who=husband]{--brand:#1f3f6e}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;z-index:9;max-width:90vw}
 #setup{max-width:440px;margin:8vh auto;padding:0 16px}
 #setup h1{font-size:26px;margin-bottom:4px}
@@ -92,10 +98,11 @@ td .link{padding:0}
 </style>
 </head>
 <body>
+<div id="who" role="navigation" aria-label="เลือกบัญชี"><div></div></div>
 <section id="setup" hidden>
   <div class="card">
     <h1>กระเป๋าเงิน</h1>
-    <p class="mute" style="margin-bottom:18px">เชื่อมกับ Google Sheet ครั้งเดียว เครื่องนี้จะจำไว้</p>
+    <p class="mute" style="margin-bottom:18px">เชื่อมกับ Google Sheet ของ<b id="s-who"></b>ครั้งเดียว เครื่องนี้จะจำไว้</p>
     <form id="setup-form">
       <label>Web app URL จาก Apps Script<input id="s-url" type="url" placeholder="https://script.google.com/macros/s/…/exec" required></label>
       <label>รหัสผ่าน (TOKEN)<input id="s-token" type="password" autocomplete="current-password" required></label>
@@ -175,6 +182,10 @@ td .link{padding:0}
 const $ = (id) => document.getElementById(id);
 const LOAN = 'เบิก/ยืม (รอคืน)', BACK = 'รับคืน', SAVE = 'เก็บเข้าคลัง', ADJ = 'ปรับยอด';
 const DEMO = new URLSearchParams(location.search).has('demo');
+// แต่ละคนมี Google Sheet, Web app URL และรหัสผ่านของตัวเอง; ฉัน ใช้คีย์เดิม เครื่องที่เชื่อมไว้แล้วจึงไม่ต้องกรอกใหม่
+const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'สามี', key: 'wallet.husband', color: '#1f3f6e' } };
+const WHO = new URLSearchParams(location.search).get('who') === 'husband' ? 'husband' : 'me';
+const KEY = PEOPLE[WHO].key;
 const MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const pad = (n) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -197,7 +208,7 @@ let S = { transactions: [], categories: [], installments: [] };
 let month = nowKey(), page = 'home', debtTab = 'plans', query = '', filterCat = '', editing = null, draft = {};
 
 /* ---------- ข้อมูล ---------- */
-const store = { get url() { return localStorage.getItem('wallet.url') || ''; }, get token() { return localStorage.getItem('wallet.token') || ''; } };
+const store = { get url() { return localStorage.getItem(KEY + '.url') || ''; }, get token() { return localStorage.getItem(KEY + '.token') || ''; } };
 async function api(payload, conn = store) {
   if (DEMO) return demoApi(payload);
   let data;
@@ -368,7 +379,7 @@ function more() {
       el('thead', {}, el('tr', {}, ...['เดือน', 'รับ', 'จ่าย', 'สุทธิ'].map((h) => el('th', {}, h)))),
       el('tbody', {}, ...months().map((k) => { const l = inMonth(k), a = total(l, 1), b = total(l, -1); return el('tr', {}, el('td', {}, el('button', { class: 'link', onclick: () => { month = k; go('home'); } }, label(k))), ...[a, b, a - b].map((v) => el('td', { class: 'num' }, baht(Math.round(v))))); }))))),
     group('expense', 'หมวดรายจ่าย'), group('income', 'หมวดรายรับ'),
-    el('button', { class: 'btn line', onclick: () => { if (!confirm('ลบ URL และรหัสผ่านออกจากเครื่องนี้? ข้อมูลใน Google Sheet ไม่หาย')) return; localStorage.removeItem('wallet.url'); localStorage.removeItem('wallet.token'); location.reload(); } }, 'ออกจากระบบในเครื่องนี้'));
+    el('button', { class: 'btn line', onclick: () => { if (!confirm('ลบ URL และรหัสผ่านของ' + PEOPLE[WHO].name + 'ออกจากเครื่องนี้? ข้อมูลใน Google Sheet ไม่หาย')) return; localStorage.removeItem(KEY + '.url'); localStorage.removeItem(KEY + '.token'); location.reload(); } }, 'ออกจากระบบในเครื่องนี้'));
 }
 
 /* ---------- การกระทำ ---------- */
@@ -464,12 +475,17 @@ $('setup-form').addEventListener('submit', async (e) => {
   btn.disabled = true; $('s-err').hidden = true;
   try {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(conn.url)) throw new Error('URL ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec');
+    const same = Object.entries(PEOPLE).find(([k, p]) => k !== WHO && localStorage.getItem(p.key + '.url') === conn.url);
+    if (same) throw new Error(`URL นี้ใช้กับบัญชี${same[1].name}อยู่แล้ว ต้องใช้ Google Sheet คนละไฟล์ ข้อมูลจึงจะแยกกัน`);
     S = await api({ action: 'list' }, conn);
-    localStorage.setItem('wallet.url', conn.url); localStorage.setItem('wallet.token', conn.token); start();
+    localStorage.setItem(KEY + '.url', conn.url); localStorage.setItem(KEY + '.token', conn.token); start();
   } catch (x) { $('s-err').textContent = x.message; $('s-err').hidden = false; } finally { btn.disabled = false; }
 });
 function start() { $('setup').hidden = true; $('app').hidden = false; const last = months().find((k) => inMonth(k).length); if (last) month = last; render(); }
 async function boot() {
+  document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
+  document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;
+  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.name)));
   if (!DEMO && !(store.url && store.token)) { $('setup').hidden = false; return; }
   try { S = await api({ action: 'list' }); start(); }
   catch (e) { $('setup').hidden = false; $('s-url').value = store.url; $('s-err').textContent = e.message; $('s-err').hidden = false; }
