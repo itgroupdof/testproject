@@ -55,7 +55,7 @@ input,select.f{width:100%;height:48px;border:1px solid #b9c9c3;border-radius:12p
 .btn.del{background:#fff;color:var(--out);border:1px solid #e0b9ae}
 .link{color:var(--in);font-weight:600;min-height:44px;padding:0 8px}
 nav{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:5}
-nav div{max-width:520px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+nav div{max-width:520px;margin:auto;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center}
 nav button{min-height:52px;font-size:13px;color:var(--mute);border-radius:12px}
 nav button[aria-current=page]{color:var(--in);font-weight:600;background:var(--soft)}
 nav .add{background:var(--brand);color:#fff;font-size:15px;font-weight:600;margin:0 4px}
@@ -155,6 +155,7 @@ body{padding-bottom:24px}
     <button data-page="list">รายการ</button>
     <button class="add" id="add">+ จด</button>
     <button data-page="plans">ผ่อน/จำนำ</button>
+    <button data-page="funds" hidden>เงินก้อน</button>
     <button data-page="more">ตั้งค่า</button>
   </div></nav>
 </div>
@@ -195,6 +196,13 @@ body{padding-bottom:24px}
   <p class="mute">ระบบจะบันทึกเป็นรายจ่ายให้ด้วย</p>
   <p class="err" role="alert" hidden></p>
   <div class="acts"><button type="button" class="btn line" data-close>ยกเลิก</button><button class="btn">บันทึก</button></div>
+</form></dialog>
+<dialog id="move" aria-labelledby="move-title"><form id="move-form">
+  <h2 id="move-title" style="margin:0"></h2>
+  <label>จำนวนเงิน (บาท)<input class="amount num" id="m-amount" type="number" inputmode="decimal" step="0.01" min="0.01" required></label>
+  <div class="two"><label>วันที่<input id="m-date" type="date" required></label><label>หมายเหตุ (ไม่บังคับ)<input id="m-text" maxlength="200"></label></div>
+  <p class="err" role="alert" hidden></p>
+  <div class="acts"><button type="button" class="btn del" id="m-del">ลบ</button><button type="button" class="btn line" data-close>ยกเลิก</button><button class="btn">บันทึก</button></div>
 </form></dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -271,9 +279,45 @@ function render() {
   $('k-in').textContent = baht(i); $('k-out').textContent = baht(o); $('k-net').textContent = baht(Math.round((i - o) * 100) / 100);
   document.querySelectorAll('nav [data-page]').forEach((b) => b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('view').className = 'wrap' + (page === 'home' ? '' : ' narrow');
-  $('view').replaceChildren({ home, list: listPage, plans: debts, more }[page]());
+  $('view').replaceChildren({ home, list: listPage, plans: debts, funds, more }[page]());
 }
 function go(p) { page = p; render(); scrollTo(0, 0); }
+
+/* ---------- เงินก้อน (แยกจากยอดกระเป๋าหลัก) ---------- */
+const sumMoves = (list) => Math.round(list.reduce((s, m) => s + m.amount, 0) * 100) / 100;
+function funds() {
+  if (!S.funds) return el('section', { class: 'card' }, el('h2', {}, 'เงินก้อน'), el('p', {}, 'ต้องอัปเดต Apps Script ก่อน: วาง Code.gs รุ่นใหม่ แล้ว Deploy > Manage deployments > Edit > New version'));
+  const input = el('input', { 'aria-label': 'ชื่อก้อนใหม่', placeholder: 'ชื่อก้อนใหม่', maxlength: 100, required: '' });
+  return el('div', { class: 'cols' },
+    el('section', { class: 'card' }, el('h2', {}, 'รวมทุกก้อน'), el('strong', { class: 'num', style: 'font-size:30px' }, baht(sumMoves(S.fundMoves))), el('p', { class: 'mute' }, 'ไม่รวมในยอดเงินคงเหลือด้านบน')),
+    ...S.funds.map((f) => {
+      const moves = S.fundMoves.filter((m) => m.fundId === f.id).sort((a, b) => b.date.localeCompare(a.date));
+      return el('section', { class: 'card' },
+        el('div', { class: 'head' }, el('h2', {}, f.name), el('b', { class: 'num', style: 'font-size:22px' }, baht(sumMoves(moves)))),
+        el('div', { class: 'acts' }, el('button', { class: 'btn', onclick: () => openMove(f, null, 1) }, '+ ใส่เงิน'), el('button', { class: 'btn line', onclick: () => openMove(f, null, -1) }, '− เอาออก')),
+        ...moves.slice(0, 50).map((m) => el('button', { class: 'row', onclick: () => openMove(f, m, Math.sign(m.amount)) },
+          el('span', {}, m.text || (m.amount > 0 ? 'ใส่เงิน' : 'เอาออก'), el('small', {}, dayLabel(m.date))),
+          el('span', { class: 'num ' + (m.amount > 0 ? 'in' : 'out') }, (m.amount > 0 ? '+' : '−') + baht(Math.abs(m.amount))))),
+        moves.length > 50 ? el('p', { class: 'mute' }, 'แสดง 50 รายการล่าสุด ยอดรวมนับครบทุกรายการ') : null,
+        el('div', { class: 'head' },
+          el('button', { class: 'link', onclick: () => { const name = (prompt('ชื่อก้อนใหม่', f.name) || '').trim(); if (name) act({ action: 'saveFund', id: f.id, name }, 'แก้ชื่อแล้ว'); } }, 'แก้ชื่อ'),
+          el('button', { class: 'link', style: 'color:var(--out)', onclick: () => confirm(`ลบก้อน “${f.name}” และรายการในก้อนทั้งหมด?`) && act({ action: 'deleteFund', id: f.id }, 'ลบก้อนแล้ว') }, 'ลบก้อน')));
+    }),
+    el('form', { class: 'card tools', onsubmit: (e) => { e.preventDefault(); act({ action: 'saveFund', name: input.value.trim() }, 'เพิ่มก้อนแล้ว'); } }, input, el('button', { class: 'btn' }, 'เพิ่มก้อน')));
+}
+let move = null;
+function openMove(fund, m, sign) {
+  move = { id: m ? m.id : '', fundId: fund.id, sign };
+  $('move-title').textContent = `${m ? 'แก้ไข' : sign > 0 ? 'ใส่เงิน' : 'เอาเงินออก'} · ${fund.name}`;
+  $('m-amount').value = m ? Math.abs(m.amount) : ''; $('m-date').value = m ? m.date : today(); $('m-text').value = m ? m.text : '';
+  $('m-del').hidden = !m;
+  $('move-form').querySelector('.err').hidden = true; $('move').showModal(); $('m-amount').focus();
+}
+$('move-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  submit(e.target, { action: 'saveMove', id: move.id, fundId: move.fundId, amount: move.sign * +$('m-amount').value, date: $('m-date').value, text: $('m-text').value.trim() }, 'บันทึกแล้ว');
+});
+$('m-del').addEventListener('click', () => { if (confirm('ลบรายการนี้?')) submit($('move-form'), { action: 'deleteMove', id: move.id }, 'ลบแล้ว'); });
 
 function txRow(t) {
   const inc = t.amount > 0;
@@ -518,6 +562,7 @@ $('setup-form').addEventListener('submit', async (e) => {
 function start() { $('setup').hidden = true; $('app').hidden = false; const last = months().find((k) => inMonth(k).length); if (last) month = last; render(); }
 async function boot() {
   if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
+  document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูเงินก้อนมีเฉพาะบัญชีสามี
   document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
   document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;
   $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.name)));
@@ -532,13 +577,18 @@ function demoApi(b) {
   if (!D) {
     const id = () => 'd' + Math.random().toString(36).slice(2);
     D = { transactions: [], categories: [...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ผ่อนชำระ', LOAN, SAVE, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'expense', name })), ...['เงินเดือน', BACK, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'income', name }))],
+      funds: ['กระเป๋าตังโบนัส', 'เงินเก็บสามี', 'เงินขายพระ'].map((name, i) => ({ id: 'f' + i, name })), fundMoves: [{ id: 'm1', fundId: 'f0', date: today(), text: 'โบนัสปลายปี', amount: 30000 }],
       installments: [{ id: 'plan', name: 'โทรศัพท์', category: 'ผ่อนชำระ', monthly: 1500, months: 10, prepaid: 3, startMonth: shift(nowKey(), -3) }], pawns: [{ id: 'pawn', item: 'สร้อย', shop: 'ร้านตัวอย่าง', principal: 10000, due: `${shift(nowKey(), 1)}-10`, closed: '' }] };
     for (let i = 13; i >= 0; i--) [['เงินเดือน', '', 25000], ['กองกลาง', '', -3000], ['เดินทาง', 'รถไฟฟ้า', -1800 - i * 40], ['ค่ากิน', 'ข้าว', -4200 + i * 130], [LOAN, 'สำรองที่ทำงาน', -1000 - (i % 4) * 500], [BACK, '', 700], [SAVE, '', -3000], ['อื่น ๆ', 'ของใช้', -900 - (i % 5) * 700]]
       .forEach(([category, text, amount], j) => D.transactions.push({ id: id(), date: `${shift(nowKey(), -i)}-${pad(j * 3 + 1)}`, category, text, amount, ref: '' }));
   }
   const sign = b.type === 'income' ? 1 : -1, tx = D.transactions, rid = 'n' + Math.random();
   const drop = (a) => a.splice(a.findIndex((x) => x.id === b.id), 1);
-  ({ add: () => tx.push({ id: rid, date: b.date, text: b.text, category: b.category, amount: sign * b.amount, ref: '' }),
+  ({ saveFund: () => { const f = D.funds.find((x) => x.id === b.id); if (f) f.name = b.name; else D.funds.push({ id: rid, name: b.name }); },
+    deleteFund: () => { drop(D.funds); D.fundMoves = D.fundMoves.filter((m) => m.fundId !== b.id); },
+    saveMove: () => { const v = { fundId: b.fundId, date: b.date, text: b.text, amount: b.amount }, m = D.fundMoves.find((x) => x.id === b.id); if (m) Object.assign(m, v); else D.fundMoves.push({ id: rid, ...v }); },
+    deleteMove: () => drop(D.fundMoves),
+    add: () => tx.push({ id: rid, date: b.date, text: b.text, category: b.category, amount: sign * b.amount, ref: '' }),
     update: () => Object.assign(tx.find((t) => t.id === b.id), { text: b.text, category: b.category, amount: sign * b.amount }, b.date ? { date: b.date } : {}),
     delete: () => drop(tx), addCategory: () => D.categories.push({ id: rid, type: b.type, name: b.name }), deleteCategory: () => drop(D.categories),
     addInstallment: () => D.installments.push({ ...b, id: rid }), updateInstallment: () => Object.assign(D.installments.find((p) => p.id === b.id), b), deleteInstallment: () => drop(D.installments),

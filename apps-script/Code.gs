@@ -20,6 +20,13 @@ const PAWN_SHEET = 'pawns';
 const PAWN_HEADERS = ['id', 'item', 'shop', 'principal', 'due', 'closed'];
 const PAWN_CATEGORY = 'ผ่อนชำระ'; // หมวดเดียวกับรายการจำนำเก่า แท็บสรุปจึงรวมยอดถูก
 
+// เงินก้อนแยกจากบัญชีหลัก: ยอดแต่ละก้อน = ผลรวม amount (บวก = ใส่, ลบ = เอาออก)
+const FUND_SHEET = 'funds';
+const FUND_HEADERS = ['id', 'name'];
+const MOVE_SHEET = 'fund_moves';
+const MOVE_HEADERS = ['id', 'fund_id', 'date', 'text', 'amount'];
+const DEFAULT_FUNDS = ['กระเป๋าตังโบนัส', 'เงินเก็บสามี', 'เงินขายพระ'];
+
 const DEFAULT_CATEGORIES = [
   ...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ค่าโทรศัพท์', 'ผ่อนชำระ', 'บัตรเครดิต', 'เบิก/ยืม (รอคืน)', 'เก็บเข้าคลัง', 'อื่น ๆ'].map(n => ['expense', n]),
   ...['เงินเดือน', 'รับคืน', 'ขายของ', 'อื่น ๆ'].map(n => ['income', n]),
@@ -74,6 +81,24 @@ function pawnSheet_() {
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+function sheet_(name, headers, seed) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(headers);
+    sh.setFrozenRows(1);
+    (seed || []).forEach(row => sh.appendRow(row));
+  }
+  return sh;
+}
+function fundSheet_() {
+  return sheet_(FUND_SHEET, FUND_HEADERS, DEFAULT_FUNDS.map(n => [Utilities.getUuid(), n]));
+}
+function moveSheet_() {
+  return sheet_(MOVE_SHEET, MOVE_HEADERS);
 }
 
 function dateStr_(v) {
@@ -132,6 +157,10 @@ function list_() {
   const catRows = catSheet_().getDataRange().getValues().slice(1);
   const tz = tz_();
   return json_({
+    funds: fundSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({ id: String(r[0]), name: String(r[1]) })),
+    fundMoves: moveSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
+      id: String(r[0]), fundId: String(r[1]), date: dateStr_(r[2]), text: String(r[3] || ''), amount: Number(r[4]),
+    })),
     transactions: txRows.filter(r => r[0]).map(r => ({
       id: String(r[0]),
       date: (r[1] && typeof r[1].getTime === 'function') ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm') : String(r[1]),
@@ -163,6 +192,37 @@ function doPost(e) {
   lock.waitLock(10000);
   try {
     switch (body.action) {
+      case 'saveFund': {
+        const name = safe_(body.name, 100);
+        if (!name) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = fundSheet_();
+        if (!body.id) { sh.appendRow([Utilities.getUuid(), name]); return json_({ ok: true }); }
+        const row = rowById_(sh, body.id);
+        if (!row) return json_({ error: 'ไม่พบก้อนเงิน' });
+        sh.getRange(row, 2).setValue(name);
+        return json_({ ok: true });
+      }
+      case 'deleteFund': {
+        deleteById_(fundSheet_(), body.id);
+        const sh = moveSheet_();
+        const rows = sh.getDataRange().getValues();
+        for (let i = rows.length - 1; i > 0; i--) if (String(rows[i][1]) === String(body.id)) sh.deleteRow(i + 1);
+        return json_({ ok: true });
+      }
+      case 'saveMove': {
+        const amount = Math.round(Number(body.amount) * 100) / 100;
+        if (!amount || !isDay_(body.date) || !rowById_(fundSheet_(), body.fundId)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = moveSheet_();
+        const values = [String(body.fundId), parseDate_(body.date), safe_(body.text, 200), amount];
+        if (!body.id) { sh.appendRow([Utilities.getUuid(), ...values]); return json_({ ok: true }); }
+        const row = rowById_(sh, body.id);
+        if (!row) return json_({ error: 'ไม่พบรายการ' });
+        sh.getRange(row, 2, 1, 4).setValues([values]);
+        return json_({ ok: true });
+      }
+      case 'deleteMove':
+        deleteById_(moveSheet_(), body.id);
+        return json_({ ok: true });
       case 'add': {
         const sh = txSheet_();
         const items = Array.isArray(body.items) ? body.items : [body];
