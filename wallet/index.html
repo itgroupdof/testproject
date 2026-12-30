@@ -116,13 +116,12 @@ body{padding-bottom:24px}
 .cols.home .trend{grid-column:auto}
 .cols.home .trend .chart text{font-size:17px}
 }
-#sheet{display:block;width:fit-content;margin:12px auto 0;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--brand);font-weight:600;text-decoration:none}
+#sheet{display:block;width:fit-content;order:3;margin:8px auto 16px;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--brand);font-weight:600;text-decoration:none}
 #sheet[hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="who" role="navigation" aria-label="เลือกบัญชี"><div></div></div>
-<a id="sheet" href="https://docs.google.com/spreadsheets/d/18mmZCSDQXBggcYBnjpdD0VaYWntqfICxf9AMQjnkORo/edit" target="_blank" rel="noopener" hidden>📊 เปิด Google Sheet ของสามี</a>
 <section id="setup" hidden>
   <div class="card">
     <h1>กระเป๋าเงิน</h1>
@@ -153,12 +152,13 @@ body{padding-bottom:24px}
     </div>
   </div></header>
   <main class="wrap" id="view" tabindex="-1"></main>
+<a id="sheet" href="https://docs.google.com/spreadsheets/d/18mmZCSDQXBggcYBnjpdD0VaYWntqfICxf9AMQjnkORo/edit" target="_blank" rel="noopener" hidden>📊 เปิด Google Sheet ของสามี</a>
   <nav aria-label="เมนูหลัก"><div>
     <button data-page="home">ภาพรวม</button>
     <button data-page="list">รายการ</button>
     <button class="add" id="add">+ จด</button>
     <button data-page="plans">ผ่อน/จำนำ</button>
-    <button data-page="funds" hidden>เงินก้อน</button>
+    <button data-page="funds" hidden>กระเป๋า</button>
     <button data-page="more">ตั้งค่า</button>
   </div></nav>
 </div>
@@ -286,13 +286,13 @@ function render() {
 }
 function go(p) { page = p; render(); scrollTo(0, 0); }
 
-/* ---------- เงินก้อน (แยกจากยอดกระเป๋าหลัก) ---------- */
+/* ---------- กระเป๋า (แยกจากยอดกระเป๋าหลัก) ---------- */
 const sumMoves = (list) => Math.round(list.reduce((s, m) => s + m.amount, 0) * 100) / 100;
 function funds() {
-  if (!S.funds) return el('section', { class: 'card' }, el('h2', {}, 'เงินก้อน'), el('p', {}, 'ต้องอัปเดต Apps Script ก่อน: วาง Code.gs รุ่นใหม่ แล้ว Deploy > Manage deployments > Edit > New version'));
-  const input = el('input', { 'aria-label': 'ชื่อก้อนใหม่', placeholder: 'ชื่อก้อนใหม่', maxlength: 100, required: '' });
+  if (!S.funds) return el('section', { class: 'card' }, el('h2', {}, 'กระเป๋า'), el('p', {}, 'ต้องอัปเดต Apps Script ก่อน: วาง Code.gs รุ่นใหม่ แล้ว Deploy > Manage deployments > Edit > New version'));
+  const input = el('input', { 'aria-label': 'ชื่อกระเป๋าใหม่', placeholder: 'ชื่อกระเป๋าใหม่', maxlength: 100, required: '' });
   return el('div', { class: 'cols' },
-    el('section', { class: 'card' }, el('h2', {}, 'รวมทุกก้อน'), el('strong', { class: 'num', style: 'font-size:30px' }, baht(sumMoves(S.fundMoves))), el('p', { class: 'mute' }, 'ไม่รวมในยอดเงินคงเหลือด้านบน')),
+    el('section', { class: 'card' }, el('h2', {}, 'รวมทุกกระเป๋า'), el('strong', { class: 'num', style: 'font-size:30px' }, baht(sumMoves(S.fundMoves))), el('p', { class: 'mute' }, 'ไม่รวมในยอดเงินคงเหลือด้านบน')),
     ...S.funds.map((f) => {
       const moves = S.fundMoves.filter((m) => m.fundId === f.id).sort((a, b) => b.date.localeCompare(a.date));
       return el('section', { class: 'card' },
@@ -303,10 +303,10 @@ function funds() {
           el('span', { class: 'num ' + (m.amount > 0 ? 'in' : 'out') }, (m.amount > 0 ? '+' : '−') + baht(Math.abs(m.amount))))),
         moves.length > 50 ? el('p', { class: 'mute' }, 'แสดง 50 รายการล่าสุด ยอดรวมนับครบทุกรายการ') : null,
         el('div', { class: 'head' },
-          el('button', { class: 'link', onclick: () => { const name = (prompt('ชื่อก้อนใหม่', f.name) || '').trim(); if (name) act({ action: 'saveFund', id: f.id, name }, 'แก้ชื่อแล้ว'); } }, 'แก้ชื่อ'),
-          el('button', { class: 'link', style: 'color:var(--out)', onclick: () => confirm(`ลบก้อน “${f.name}” และรายการในก้อนทั้งหมด?`) && act({ action: 'deleteFund', id: f.id }, 'ลบก้อนแล้ว') }, 'ลบก้อน')));
+          el('button', { class: 'link', onclick: () => { const name = (prompt('ชื่อกระเป๋าใหม่', f.name) || '').trim(); if (name) act({ action: 'saveFund', id: f.id, name }, 'แก้ชื่อแล้ว'); } }, 'แก้ชื่อ'),
+          el('button', { class: 'link', style: 'color:var(--out)', onclick: () => confirm(`ลบกระเป๋า “${f.name}” และรายการในกระเป๋าทั้งหมด?`) && act({ action: 'deleteFund', id: f.id }, 'ลบกระเป๋าแล้ว') }, 'ลบกระเป๋า')));
     }),
-    el('form', { class: 'card tools', onsubmit: (e) => { e.preventDefault(); act({ action: 'saveFund', name: input.value.trim() }, 'เพิ่มก้อนแล้ว'); } }, input, el('button', { class: 'btn' }, 'เพิ่มก้อน')));
+    el('form', { class: 'card tools', onsubmit: (e) => { e.preventDefault(); act({ action: 'saveFund', name: input.value.trim() }, 'เพิ่มกระเป๋าแล้ว'); } }, input, el('button', { class: 'btn' }, 'เพิ่มกระเป๋า')));
 }
 let move = null;
 function openMove(fund, m, sign) {
@@ -565,7 +565,7 @@ $('setup-form').addEventListener('submit', async (e) => {
 function start() { $('setup').hidden = true; $('app').hidden = false; const last = months().find((k) => inMonth(k).length); if (last) month = last; render(); }
 async function boot() {
   if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
-  document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูเงินก้อนมีเฉพาะบัญชีสามี
+  document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูกระเป๋ามีเฉพาะบัญชีสามี
   $('sheet').hidden = WHO !== 'husband';
   document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
   document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;

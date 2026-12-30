@@ -20,7 +20,7 @@ const PAWN_SHEET = 'pawns';
 const PAWN_HEADERS = ['id', 'item', 'shop', 'principal', 'due', 'closed'];
 const PAWN_CATEGORY = 'ผ่อนชำระ'; // หมวดเดียวกับรายการจำนำเก่า แท็บสรุปจึงรวมยอดถูก
 
-// เงินก้อนแยกจากบัญชีหลัก: ยอดแต่ละก้อน = ผลรวม amount (บวก = ใส่, ลบ = เอาออก)
+// กระเป๋าแยกจากบัญชีหลัก: ยอดแต่ละกระเป๋า = ผลรวม amount (บวก = ใส่, ลบ = เอาออก)
 const FUND_SHEET = 'funds';
 const FUND_HEADERS = ['id', 'name'];
 const MOVE_SHEET = 'fund_moves';
@@ -198,7 +198,7 @@ function doPost(e) {
         const sh = fundSheet_();
         if (!body.id) { sh.appendRow([Utilities.getUuid(), name]); return json_({ ok: true }); }
         const row = rowById_(sh, body.id);
-        if (!row) return json_({ error: 'ไม่พบก้อนเงิน' });
+        if (!row) return json_({ error: 'ไม่พบกระเป๋า' });
         sh.getRange(row, 2).setValue(name);
         return json_({ ok: true });
       }
