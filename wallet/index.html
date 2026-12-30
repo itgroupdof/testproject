@@ -80,7 +80,7 @@ label input,label select{color:var(--ink);font-size:16px}
 .plan:first-child{border:0;padding-top:0}
 .plan .bar{margin:10px 0 6px}
 #who{background:var(--brand);padding:10px 16px 0}
-#who div{max-width:360px;margin:auto;display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#0003;padding:4px;border-radius:14px}
+#who div{max-width:360px;margin:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#0003;padding:4px;border-radius:14px}
 #who a{display:grid;place-items:center;min-height:44px;border-radius:11px;color:#fff;font-weight:600;text-decoration:none}
 #who [aria-current]{background:#fff;color:var(--ink)}
 #setup{padding-bottom:16px}
@@ -120,6 +120,9 @@ body{padding-bottom:24px}
 #sheet[hidden]{display:none}
 summary.cat{cursor:pointer;list-style:none}
 summary.cat::-webkit-details-marker{display:none}
+[data-shop] nav,[data-shop] header .hero{display:none}
+[data-shop] body{padding-bottom:24px}
+[data-shop] header .wrap{padding-bottom:12px}
 </style>
 </head>
 <body>
@@ -258,7 +261,9 @@ function el(tag, props = {}, ...kids) {
 }
 
 let S = { transactions: [], categories: [], installments: [] };
-let month = nowKey(), page = 'home', debtTab = 'plans', query = '', filterCat = '', editing = null, draft = {};
+// หน้า "ขายพระ" แยกจากรายรับรายจ่าย (ใช้ชีตและรหัสเดียวกับบัญชีสามี)
+const SHOP = WHO === 'husband' && new URLSearchParams(location.search).has('shop');
+let month = nowKey(), page = SHOP ? 'amulets' : 'home', debtTab = 'plans', query = '', filterCat = '', editing = null, draft = {};
 
 /* ---------- ข้อมูล ---------- */
 const store = { get url() { return localStorage.getItem(KEY + '.url') || ''; }, get token() { return localStorage.getItem(KEY + '.token') || ''; } };
@@ -541,7 +546,7 @@ function amulets() {
   const search = el('input', { type: 'search', placeholder: 'ค้นหาชื่อพระ', 'aria-label': 'ค้นหาชื่อพระ', oninput: (e) => { amuletQuery = e.target.value; draw(); } });
   search.value = amuletQuery; draw();
   return el('div', { class: 'cols' },
-    el('section', { class: 'card' }, el('h2', {}, 'ขายพระ'),
+    el('section', { class: 'card' }, el('h2', {}, 'ภาพรวมร้าน'),
       stat('สต็อกคงเหลือ', `${items.reduce((s, a) => s + a.stock, 0).toLocaleString()} องค์`),
       stat('ทุนจมในสต็อก', baht(money2(items.reduce((s, a) => s + a.stock * a.cost, 0)))),
       stat(`ยอดขาย ${label(month)}`, baht(money2(inMonthSales.reduce((s, x) => s + x.price * x.qty, 0)))),
@@ -830,13 +835,16 @@ function start() { $('setup').hidden = true; $('app').hidden = false; const last
 async function boot() {
   if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
   document.querySelector('nav [data-page=summary]').hidden = WHO !== 'husband';
-  document.querySelector('nav [data-page=amulets]').hidden = WHO !== 'husband';
+  document.querySelector('nav [data-page=amulets]').hidden = true; // เข้าจากปุ่ม “ขายพระ” ด้านบนแทน
+  if (SHOP) document.documentElement.dataset.shop = '1';
   document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูกระเป๋ามีเฉพาะบัญชีสามี
   $('sheet').hidden = WHO !== 'husband';
   $('title').textContent = 'รายรับ - รายจ่าย' + PEOPLE[WHO].name; $('title').hidden = WHO !== 'husband';
+  if (SHOP) $('title').textContent = 'ขายพระ';
   document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
   document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;
-  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.name)));
+  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && !SHOP && 'page' }, p.name)),
+    el('a', { href: `?who=husband&shop${DEMO ? '&demo' : ''}`, 'aria-current': SHOP && 'page' }, 'ขายพระ'));
   if (!DEMO && !(store.url && store.token)) { $('setup').hidden = false; return; }
   try { S = await api({ action: 'list' }); start(); }
   catch (e) { $('setup').hidden = false; $('s-url').value = store.url; $('s-err').textContent = e.message; $('s-err').hidden = false; }

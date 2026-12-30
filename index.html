@@ -149,7 +149,7 @@
         .page.active { display: block; }
         .wallet-link { display: block; text-align: center; text-decoration: none; background: #17453a; color: #fff; padding: 12px; border-radius: 8px; font-weight: 600; }
         .sheet-link { display: block; width: fit-content; margin: 24px auto 4px; padding: 10px 18px; border: 1px solid #16a34a; border-radius: 999px; color: #15803d; background: #fff; font-weight: 600; text-decoration: none; }
-        .wallet-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+        .wallet-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
         .wallet-link.husband { background: #fff; color: #1f3f6e; border: 1px solid #1f3f6e; }
         .wallet-link:hover { filter: brightness(0.85); }
         .sum-note { font-size: 0.8rem; color: #7f8c8d; margin-bottom: 12px; }
@@ -218,7 +218,7 @@
 <div class="container">
     <h2>บันทึกรายรับ - รายจ่าย</h2>
 
-    <div class="wallet-links"><a class="wallet-link" href="./" aria-current="page">ฉัน</a><a class="wallet-link husband" href="wallet/index.html?who=husband">อ้วน</a></div>
+    <div class="wallet-links"><a class="wallet-link" href="./" aria-current="page">ฉัน</a><a class="wallet-link husband" href="wallet/index.html?who=husband">อ้วน</a><a class="wallet-link husband" href="wallet/index.html?who=husband&amp;shop">ขายพระ</a></div>
 
     <nav class="tabs">
         <button type="button" class="tab-btn" data-page="home">บัญชี</button>
