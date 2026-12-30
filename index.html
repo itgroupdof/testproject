@@ -585,7 +585,7 @@
     function openCarry() {
         const month = selectedMonth, from = addMonths(month, -1);
         const here = transactions.filter((t) => monthKey(t) === month);
-        // รายการจากแผนผ่อน (มี ref) ไม่ยกไป ให้กดจ่ายงวดในหน้าผ่อนชำระแทน จะได้ไม่ซ้ำ
+        // รายการจากแผนผ่อน (มี ref) ไม่ยกไป งวดผ่อนใช้ติ๊กในหน้าผ่อนชำระ จะได้ไม่ซ้ำ
         const rows = transactions.filter((t) => monthKey(t) === from && !t.ref && t.category !== 'ปรับยอด');
         const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
         const boxes = rows.map((t) => {
@@ -799,12 +799,23 @@
             }
             card.append(head, bar, info);
 
-            if (st.left > 0) {
-                const pay = document.createElement('button'); pay.type = 'button'; pay.className = 'btn';
-                pay.textContent = `จ่ายงวดที่ ${st.paid + 1} (฿${fmt(p.monthly)})`;
-                pay.addEventListener('click', () => payInstallment(p, pay));
-                card.append(pay);
+            // checklist งวด: ติ๊กไว้เฉย ๆ ไม่สร้างรายการรายจ่าย
+            const viaSystem = transactions.filter((t) => t.ref === p.id).length;
+            const checks = document.createElement('div');
+            checks.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px;margin-top:10px';
+            for (let i = 1; i <= p.months; i++) {
+                const item = document.createElement('label');
+                item.style.cssText = 'display:flex;align-items:center;gap:6px;padding:6px 0;font-size:0.85rem';
+                const tick = document.createElement('input'); tick.type = 'checkbox'; tick.style.cssText = 'width:20px;height:20px;flex:none';
+                tick.checked = i <= st.paid;
+                // ติ๊กได้ทีละงวดตามลำดับ และยกเลิกได้เฉพาะงวดล่าสุด
+                tick.disabled = !(i === st.paid + 1 || (i === st.paid && i > viaSystem));
+                tick.addEventListener('change', () => tickInstallment(p, (tick.checked ? i : i - 1) - viaSystem, checks));
+                const [y, m] = addMonths(p.startMonth, i - 1).split('-').map(Number);
+                item.append(tick, `${i}. ${new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })}`);
+                checks.append(item);
             }
+            card.append(checks);
             box.append(card);
         });
         if (!installments.length) { const d = document.createElement('div'); d.className = 'chart-empty'; d.textContent = 'ยังไม่มีแผนผ่อนชำระ'; box.append(d); }
@@ -818,17 +829,14 @@
         if (!instStart.value) instStart.value = nowKey();
     }
 
-    async function payInstallment(p, btn) {
-        if (!confirm(`บันทึกจ่ายงวดนี้ของ "${p.name}" ฿${fmt(p.monthly)} ?\n(จะเพิ่มเป็นรายจ่ายในบัญชีด้วย)`)) return;
-        btn.disabled = true;
+    async function tickInstallment(p, prepaid, checks) {
+        checks.querySelectorAll('input').forEach((i) => { i.disabled = true; });
         try {
-            await call({ action: 'payInstallment', id: p.id });
-            selectedMonth = nowKey();
-            await load();
+            await call({ action: 'updateInstallment', id: p.id, name: p.name, category: p.category, monthly: p.monthly, months: p.months, startMonth: p.startMonth, prepaid: Math.max(0, prepaid) });
         } catch (error) {
             alert('เกิดข้อผิดพลาด: ' + error.message);
-            btn.disabled = false;
         }
+        await load().catch((e) => alert(e.message));
     }
 
     async function removeInstallment(p) {
@@ -868,7 +876,7 @@
         instStart.value = p.startMonth;
         const viaSystem = transactions.filter((t) => t.ref === p.id).length;
         const note = instField('inst-paid-note');
-        note.textContent = `ยังไม่นับงวดที่กด "จ่ายงวด" ผ่านระบบแล้ว ${viaSystem} งวด (แก้ได้จากประวัติรายการ)`;
+        note.textContent = `ยังไม่นับงวดที่เคยบันทึกเป็นรายจ่ายแล้ว ${viaSystem} งวด (แก้ได้จากประวัติรายการ)`;
         note.style.display = 'block';
         instField('inst-form-title').textContent = `แก้ไขแผนผ่อน: ${p.name}`;
         instField('inst-submit').innerText = 'บันทึกการแก้ไข';
