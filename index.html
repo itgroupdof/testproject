@@ -232,6 +232,10 @@
     <div class="balance-box">
         <h4>ยอดเงินคงเหลือ (สะสมทั้งหมด)</h4>
         <h1 id="balance">฿0.00</h1>
+        <div id="forward" hidden style="margin-top:8px;font-size:0.9rem">
+            <span id="forward-text"></span>
+            <button type="button" id="forward-edit" style="margin-left:8px;padding:6px 14px;border:0;border-radius:999px;background:#fff;color:#5b3df5;font-weight:600;cursor:pointer">คีย์ยอดยกมา</button>
+        </div>
     </div>
 
     <div class="month-nav">
@@ -408,7 +412,12 @@
         return new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
     };
     const viewTx = () => (selectedMonth === 'all' ? transactions : transactions.filter((t) => monthKey(t) === selectedMonth));
-    const sumOf = (list) => {
+    // รายการ "ยอดยกมา" ที่คีย์เอง: มีผลกับเงินคงเหลือ แต่ไม่นับเป็นรายรับ/รายจ่าย
+    const isForward = (t) => t.category === 'ปรับยอด' && t.text === 'ยอดยกมา';
+    const balanceOf = (list) => Math.round(list.reduce((s, t) => s + t.amount, 0) * 100) / 100;
+    const forwardOf = (k) => balanceOf(transactions.filter((t) => monthKey(t) < k || (monthKey(t) === k && isForward(t))));
+    const sumOf = (all) => {
+        const list = all.filter((t) => !isForward(t));
         const income = list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
         const expense = -list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
         return { income, expense };
@@ -614,6 +623,27 @@
     }
     carryOpen.addEventListener('click', openCarry);
 
+    document.getElementById('forward-edit').addEventListener('click', async (e) => {
+        const month = selectedMonth, btn = e.currentTarget, current = forwardOf(month);
+        const input = prompt(`ยอดเงินยกมาของ${monthLabel(month)} (บาท)`, current);
+        if (input === null) return;
+        const want = Number(input.replace(/,/g, '').trim());
+        if (input.trim() === '' || !Number.isFinite(want)) { alert('กรุณาใส่เป็นตัวเลข'); return; }
+        const old = transactions.find((t) => monthKey(t) === month && isForward(t));
+        const amount = Math.round((want - current + (old ? old.amount : 0)) * 100) / 100;
+        if (amount === (old ? old.amount : 0)) return;
+        const data = { type: amount < 0 ? 'expense' : 'income', category: 'ปรับยอด', text: 'ยอดยกมา', amount: Math.abs(amount), date: `${month}-01` };
+        btn.disabled = true;
+        try {
+            await call(!old ? { action: 'add', ...data } : amount === 0 ? { action: 'delete', id: old.id } : { action: 'update', id: old.id, ...data });
+            await load();
+        } catch (error) {
+            alert('บันทึกไม่สำเร็จ: ' + error.message);
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
     async function addTransaction(e) {
         e.preventDefault();
         if (!category.value) { alert('กรุณาเลือกหมวดหมู่'); return; }
@@ -687,9 +717,11 @@
             list.append(item);
         });
 
-        const all = sumOf(transactions);
         const { income, expense } = sumOf(viewTx());
-        balance.innerText = `฿${fmt(all.income - all.expense)}`;
+        balance.innerText = `฿${fmt(balanceOf(transactions))}`;
+        const forward = document.getElementById('forward');
+        forward.hidden = selectedMonth === 'all';
+        if (!forward.hidden) document.getElementById('forward-text').textContent = `ยอดยกมาจากเดือนก่อน ฿${fmt(forwardOf(selectedMonth))}`;
         money_plus.innerText = `+฿${fmt(income)}`;
         money_minus.innerText = `-฿${fmt(expense)}`;
         renderMonths();
@@ -712,7 +744,7 @@
     function renderTop() {
         const ul = document.getElementById('top-list');
         ul.innerHTML = '';
-        const top = viewTx().filter((t) => t.amount < 0).sort((a, b) => a.amount - b.amount).slice(0, 5);
+        const top = viewTx().filter((t) => t.amount < 0 && !isForward(t)).sort((a, b) => a.amount - b.amount).slice(0, 5);
         if (!top.length) { const li = document.createElement('li'); li.className = 'chart-empty'; li.textContent = 'ยังไม่มีรายจ่าย'; ul.append(li); return; }
         top.forEach((t, i) => {
             const li = document.createElement('li');
@@ -968,7 +1000,7 @@
         ], net >= 0 ? 'เหลือ' : 'ติดลบ');
 
         const byCat = {};
-        viewTx().filter((t) => (t.amount < 0 ? 'expense' : 'income') === chartType.value).forEach((t) => {
+        viewTx().filter((t) => !isForward(t) && (t.amount < 0 ? 'expense' : 'income') === chartType.value).forEach((t) => {
             const k = t.category || 'ไม่ระบุหมวด';
             byCat[k] = (byCat[k] || 0) + Math.abs(t.amount);
         });
