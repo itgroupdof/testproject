@@ -535,7 +535,8 @@ $('tx-form').addEventListener('submit', (e) => {
   const date = $('tx-date').value, body = { ...draft, amount: +$('tx-amount').value, text: $('tx-text').value.trim() };
   if (!editing || date !== editing.date.slice(0, 10)) body.date = date;
   month = date.slice(0, 7);
-  submit(e.target, editing ? { action: 'update', id: editing.id, ...body } : { action: 'add', ...body }, 'บันทึกแล้ว');
+  submit(e.target, editing ? { action: 'update', id: editing.id, ...body } : { action: 'add', ...body }, 'บันทึกแล้ว')
+    .then(() => { if (!$('tx').open) { filterCat = ''; query = ''; go('list'); } }); // จดเสร็จพาไปหน้ารายการ
 });
 $('tx-del').addEventListener('click', () => { if (confirm('ลบรายการนี้?')) submit($('tx-form'), { action: 'delete', id: editing.id }, 'ลบแล้ว'); });
 
