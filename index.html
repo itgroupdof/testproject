@@ -252,32 +252,6 @@
 
     </div>
 
-    <div class="charts card">
-    <h3>สัดส่วนรายรับ - รายจ่าย</h3>
-    <div class="chart-box"><div id="chart-total"></div></div>
-    <div class="chart-box">
-        <div class="chart-head">
-            <strong style="font-size:0.95rem">แยกตามหมวดหมู่</strong>
-            <select id="chart-type">
-                <option value="expense">รายจ่าย</option>
-                <option value="income">รายรับ</option>
-            </select>
-        </div>
-        <div id="chart-cat"></div>
-    </div>
-
-    <h3>รายจ่ายสูงสุด (ในเดือนที่เลือก)</h3>
-    <ul id="top-list" class="top-list"></ul>
-
-    <details>
-        <summary>สรุปรายเดือน</summary>
-        <table class="month-table">
-            <thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead>
-            <tbody id="month-table"></tbody>
-        </table>
-    </details>
-    </div>
-
     <div class="entry card">
     <h3 id="form-title">เพิ่มรายการใหม่</h3>
     <form id="form">
@@ -308,6 +282,32 @@
     <ul id="list" class="list"></ul>
 
     </div>
+    <div class="charts card">
+    <h3>สัดส่วนรายรับ - รายจ่าย</h3>
+    <div class="chart-box"><div id="chart-total"></div></div>
+    <div class="chart-box">
+        <div class="chart-head">
+            <strong style="font-size:0.95rem">แยกตามหมวดหมู่</strong>
+            <select id="chart-type">
+                <option value="expense">รายจ่าย</option>
+                <option value="income">รายรับ</option>
+            </select>
+        </div>
+        <div id="chart-cat"></div>
+    </div>
+
+    <h3>รายจ่ายสูงสุด (ในเดือนที่เลือก)</h3>
+    <ul id="top-list" class="top-list"></ul>
+
+    <details>
+        <summary>สรุปรายเดือน</summary>
+        <table class="month-table">
+            <thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead>
+            <tbody id="month-table"></tbody>
+        </table>
+    </details>
+    </div>
+
     </section>
 
     <section class="page" id="page-installments">
