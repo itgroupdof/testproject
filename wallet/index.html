@@ -347,7 +347,29 @@ function skimCard(year) {
     row('ตอนนี้มี (คงเหลือ + เก็บเข้าคลัง)', have), row('ถ้าไม่ตอด จะมี', have + net, 'in'),
     el('h2', {}, 'คาดการณ์ 12 เดือนข้างหน้า'),
     row('ตอดเฉลี่ยต่อเดือน', avg), row('ถ้ายังตอดเท่าเดิม จะหายไปอีกประมาณ', avg * 12, 'out'),
+    el('h2', {}, 'แนวโน้มเงินเก็บ'), savingsForecast(),
     el('p', { class: 'mute' }, `เป็นการประมาณจากรายการที่จดไว้ ค่าเฉลี่ยคิดจาก ${last.length} เดือนล่าสุดที่มีข้อมูล ไม่รวมเงินในเมนูกระเป๋า`));
+}
+// แนวโน้มเงินเก็บ 12 เดือนข้างหน้า คิดจากค่าเฉลี่ย 12 เดือนล่าสุดที่มีข้อมูล (ใช้ข้อมูลทั้งหมด ไม่ขึ้นกับปีที่เลือก)
+function savingsForecast() {
+  const all = S.transactions, cat = (l, name, sign) => total(l.filter((t) => t.category === name), sign);
+  const last = [...new Set(all.filter(real).map((t) => t.date.slice(0, 7)))].sort().slice(-12);
+  if (!last.length) return el('p', { class: 'mute' }, 'ยังไม่มีข้อมูลพอสำหรับคาดการณ์');
+  const recent = all.filter((t) => real(t) && last.includes(t.date.slice(0, 7)));
+  const pace = (recent.reduce((s, t) => s + t.amount, 0) + cat(recent, SAVE, -1)) / last.length; // เงินที่เพิ่มขึ้นต่อเดือน รวมเก็บเข้าคลัง
+  const skim = (cat(recent, LOAN, -1) - cat(recent, BACK, 1)) / last.length;
+  const have = all.reduce((s, t) => s + t.amount, 0) + cat(all, SAVE, -1), net = cat(all, LOAN, -1) - cat(all, BACK, 1);
+  const a = [], b = [];
+  for (let k = 0; k <= 12; k++) { a.push(have + pace * k); b.push(have + net + (pace + skim) * k); }
+  const lo = Math.min(0, ...a, ...b), hi = Math.max(1, ...a, ...b);
+  const x = (k) => 12 + k * 28, y = (v) => 150 - (v - lo) / (hi - lo) * 135;
+  const line = (d, c) => `<polyline fill="none" stroke="${c}" stroke-width="3" points="${d.map((v, k) => `${x(k)},${y(v)}`).join(' ')}"/><circle cx="${x(12)}" cy="${y(d[12])}" r="4" fill="${c}"/>`;
+  const box = el('div');
+  box.innerHTML = `<svg viewBox="0 0 360 172" style="width:100%;max-width:640px;display:block;margin:auto" role="img" aria-label="กราฟแนวโน้มเงินเก็บ 12 เดือนข้างหน้า">
+    <line x1="12" x2="348" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${line(b, 'var(--in)')}${line(a, 'var(--out)')}
+    <text x="12" y="168" font-size="11" fill="var(--mute)">ตอนนี้</text><text x="180" y="168" font-size="11" fill="var(--mute)" text-anchor="middle">อีก 6 เดือน</text><text x="348" y="168" font-size="11" fill="var(--mute)" text-anchor="end">อีก 12 เดือน</text></svg>`;
+  const row = (color, name, v) => el('div', { class: 'row', style: 'min-height:40px' }, el('span', {}, el('i', { class: 'dot', style: `background:${color}` }), name), el('b', { class: 'num' }, baht(Math.round(v))));
+  return el('div', {}, box, row('var(--out)', 'อีก 12 เดือน ถ้ายังตอด', a[12]), row('var(--in)', 'อีก 12 เดือน ถ้าไม่ตอด', b[12]));
 }
 let sumYear = '';
 function summary() {
