@@ -118,6 +118,8 @@ body{padding-bottom:24px}
 }
 #sheet{display:block;width:fit-content;order:3;margin:8px auto 16px;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--brand);font-weight:600;text-decoration:none}
 #sheet[hidden]{display:none}
+summary.cat{cursor:pointer;list-style:none}
+summary.cat::-webkit-details-marker{display:none}
 </style>
 </head>
 <body>
@@ -159,6 +161,7 @@ body{padding-bottom:24px}
     <button data-page="list">รายการ</button>
     <button class="add" id="add">+ จด</button>
     <button data-page="plans">ผ่อน/จำนำ</button>
+    <button data-page="summary" hidden>สรุป</button>
     <button data-page="funds" hidden>กระเป๋า</button>
     <button data-page="more">ตั้งค่า</button>
   </div></nav>
@@ -283,7 +286,7 @@ function render() {
   $('k-in').textContent = baht(i); $('k-out').textContent = baht(o); $('k-net').textContent = baht(Math.round((i - o) * 100) / 100);
   document.querySelectorAll('nav [data-page]').forEach((b) => b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('view').className = 'wrap' + (page === 'home' ? '' : ' narrow');
-  $('view').replaceChildren({ home, list: listPage, plans: debts, funds, more }[page]());
+  $('view').replaceChildren({ home, list: listPage, plans: debts, summary, funds, more }[page]());
 }
 function go(p) { page = p; render(); scrollTo(0, 0); }
 
@@ -322,6 +325,43 @@ $('move-form').addEventListener('submit', (e) => {
   submit(e.target, { action: 'saveMove', id: move.id, fundId: move.fundId, amount: move.sign * +$('m-amount').value, date: $('m-date').value, text: $('m-text').value.trim() }, 'บันทึกแล้ว');
 });
 $('m-del').addEventListener('click', () => { if (confirm('ลบรายการนี้?')) submit($('move-form'), { action: 'deleteMove', id: move.id }, 'ลบแล้ว'); });
+
+/* ---------- สรุปบัญชี: ใช้เงินกับอะไรเป็นส่วนใหญ่ ---------- */
+let sumYear = '';
+function summary() {
+  const all = S.transactions.filter(real);
+  const years = [...new Set(all.map((t) => t.date.slice(0, 4)))].sort().reverse();
+  if (!years.includes(sumYear)) sumYear = '';
+  const list = all.filter((t) => !sumYear || t.date.startsWith(sumYear));
+  const inc = total(list, 1), out = total(list, -1), by = {};
+  list.filter((t) => t.amount < 0).forEach((t) => { (by[t.category] = by[t.category] || []).push(t); });
+  const cats = Object.entries(by).map(([name, items]) => ({ name, items, sum: total(items, -1) })).sort((a, b) => b.sum - a.sum);
+  const colors = ['#3b6fd4', '#e0479e', '#f59e0b', '#14b8a6', '#8b5cf6', '#e5484d', '#65a30d', '#64748b'];
+  const color = (i) => colors[Math.min(i, colors.length - 1)];
+  let turn = 0;
+  const slices = cats.map((c, i) => `${color(i)} ${turn}% ${turn += c.sum / out * 100}%`).join(',');
+  const sel = el('select', { class: 'f', 'aria-label': 'เลือกปี', onchange: (e) => { sumYear = e.target.value; render(); } },
+    el('option', { value: '' }, 'ทุกปีรวมกัน'), ...years.map((y) => el('option', { value: y }, `ปี ${+y + 543}`)));
+  sel.value = sumYear;
+  const top = cats.slice(0, 3).map((c) => `${c.name} ${Math.round(c.sum / out * 100)}%`).join(' · ');
+  return el('div', { class: 'cols' },
+    el('section', { class: 'card' }, el('h2', {}, 'สรุปบัญชี'), sel,
+      ...[['รายรับรวม', inc], ['รายจ่ายรวม', out], ['ต่างกัน', inc - out]].map(([a, b]) => el('div', { class: 'row', style: 'min-height:44px' }, el('span', {}, a), el('b', { class: 'num' }, baht(Math.round(b))))),
+      top ? el('p', {}, el('b', {}, 'ใช้จ่ายส่วนใหญ่: '), top) : null),
+    el('section', { class: 'card' }, el('h2', {}, 'ใช้จ่ายอะไรบ้าง'),
+      cats.length ? el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายจ่ายตามหมวด', style: `background:conic-gradient(${slices})` }, el('b', { class: 'num' }, baht(Math.round(out)))) : el('p', { class: 'mute' }, 'ยังไม่มีรายจ่าย'),
+      ...cats.map((c, i) => {
+        const names = {};
+        c.items.forEach((t) => { const k = String(t.text || t.category); names[k] = (names[k] || 0) - t.amount; });
+        return el('details', {},
+          el('summary', { class: 'cat' }, el('span', {}, el('span', { class: 'nm' }, el('i', { class: 'dot', style: `background:${color(i)}` }), c.name), el('b', { class: 'num' }, `${baht(Math.round(c.sum))} `, el('small', { class: 'mute' }, Math.round(c.sum / out * 100) + '%'))),
+            el('span', { class: 'bar' }, el('i', { style: `width:${c.sum / cats[0].sum * 100}%;background:${color(i)}` }))),
+          ...Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n, v]) => el('div', { class: 'row', style: 'min-height:36px' }, el('span', {}, n), el('b', { class: 'num' }, baht(Math.round(v))))));
+      })),
+    el('section', { class: 'card' }, el('h2', {}, 'แยกตามปี'), el('table', {},
+      el('thead', {}, el('tr', {}, ...['ปี', 'รับ', 'จ่าย', 'ต่างกัน'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, ...years.map((y) => { const l = all.filter((t) => t.date.startsWith(y)), a = total(l, 1), b = total(l, -1); return el('tr', {}, el('td', {}, String(+y + 543)), ...[a, b, a - b].map((v) => el('td', { class: 'num' }, baht(Math.round(v))))); })))));
+}
 
 function txRow(t) {
   const inc = t.amount > 0;
@@ -566,6 +606,7 @@ $('setup-form').addEventListener('submit', async (e) => {
 function start() { $('setup').hidden = true; $('app').hidden = false; const last = months().find((k) => inMonth(k).length); if (last) month = last; render(); }
 async function boot() {
   if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
+  document.querySelector('nav [data-page=summary]').hidden = WHO !== 'husband';
   document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูกระเป๋ามีเฉพาะบัญชีสามี
   $('sheet').hidden = WHO !== 'husband';
   $('title').textContent = 'รายรับ - รายจ่าย' + PEOPLE[WHO].name; $('title').hidden = WHO !== 'husband';
