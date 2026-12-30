@@ -329,6 +329,26 @@ $('move-form').addEventListener('submit', (e) => {
 $('m-del').addEventListener('click', () => { if (confirm('ลบรายการนี้?')) submit($('move-form'), { action: 'deleteMove', id: move.id }, 'ลบแล้ว'); });
 
 /* ---------- สรุปบัญชี: ใช้เงินกับอะไรเป็นส่วนใหญ่ ---------- */
+// ตอด = หมวดเบิก/ยืม หักด้วยหมวดรับคืน เทียบกับเงินเดือนที่รับ
+function skimCard(year) {
+  const inYear = (t) => !year || t.date.startsWith(year);
+  const list = S.transactions.filter(inYear);
+  const cat = (l, name, sign) => total(l.filter((t) => t.category === name), sign);
+  const salary = cat(list, 'เงินเดือน', 1), taken = cat(list, LOAN, -1), back = cat(list, BACK, 1), net = taken - back;
+  const have = list.reduce((s, t) => s + t.amount, 0) + cat(list, SAVE, -1);
+  const last = [...new Set(S.transactions.filter(real).map((t) => t.date.slice(0, 7)))].sort().slice(-12);
+  const recent = S.transactions.filter((t) => last.includes(t.date.slice(0, 7)));
+  const avg = last.length ? (cat(recent, LOAN, -1) - cat(recent, BACK, 1)) / last.length : 0;
+  const row = (a, b, cls) => el('div', { class: 'row', style: 'min-height:40px' }, el('span', {}, a), el('b', { class: 'num ' + (cls || '') }, baht(Math.round(b))));
+  return el('section', { class: 'card wide' }, el('h2', {}, `ตอดเงินไปเท่าไหร่ ${year ? `(ปี ${+year + 543})` : '(ทั้งหมด)'}`),
+    row('เงินเดือนที่รับมา', salary, 'in'), row('ตอดไป (เบิก/ยืม)', taken, 'out'), row('คืนแล้ว', back), row('ตอดสุทธิที่ยังไม่คืน', net, 'out'),
+    salary > 0 ? el('p', {}, `คิดเป็น ${Math.round(net / salary * 100)}% ของเงินเดือน`) : null,
+    el('h2', {}, 'ถ้าไม่ตอด จะมีเงินเก็บเท่าไหร่'),
+    row('ตอนนี้มี (คงเหลือ + เก็บเข้าคลัง)', have), row('ถ้าไม่ตอด จะมี', have + net, 'in'),
+    el('h2', {}, 'คาดการณ์ 12 เดือนข้างหน้า'),
+    row('ตอดเฉลี่ยต่อเดือน', avg), row('ถ้ายังตอดเท่าเดิม จะหายไปอีกประมาณ', avg * 12, 'out'),
+    el('p', { class: 'mute' }, `เป็นการประมาณจากรายการที่จดไว้ ค่าเฉลี่ยคิดจาก ${last.length} เดือนล่าสุดที่มีข้อมูล ไม่รวมเงินในเมนูกระเป๋า`));
+}
 let sumYear = '';
 function summary() {
   const all = S.transactions.filter(real);
@@ -347,6 +367,7 @@ function summary() {
   sel.value = sumYear;
   const top = cats.slice(0, 3).map((c) => `${c.name} ${Math.round(c.sum / out * 100)}%`).join(' · ');
   return el('div', { class: 'cols' },
+    skimCard(sumYear),
     el('section', { class: 'card' }, el('h2', {}, 'สรุปบัญชี'), sel,
       ...[['รายรับรวม', inc], ['รายจ่ายรวม', out], ['ต่างกัน', inc - out]].map(([a, b]) => el('div', { class: 'row', style: 'min-height:44px' }, el('span', {}, a), el('b', { class: 'num' }, baht(Math.round(b))))),
       top ? el('p', {}, el('b', {}, 'ใช้จ่ายส่วนใหญ่: '), top) : null),
