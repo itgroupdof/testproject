@@ -99,12 +99,12 @@ td .link{padding:0}
 @media(min-width:860px){.cols.home{grid-template-columns:1fr 1fr}.cols.home .wide{grid-column:1/-1}.hero{display:grid;grid-template-columns:1fr 1.3fr;align-items:end;gap:32px}.flow{margin:0;border:0;padding:0}dialog{border-radius:20px;margin:auto}main.wrap.narrow{max-width:680px}}
 @media(max-width:380px){.flow b{font-size:15px}.hero strong{font-size:34px}}
 /* ธีมของสามี: ฟ้าสว่าง */
-:root[data-who=husband]{--ink:#10243e;--mute:#546a85;--line:#d8e6f5;--bg:#eef6fd;--brand:#1668c1;--soft:#e1effc;--grid:#d3e3f4}
-[data-who=husband] header,[data-who=husband] #who{background:linear-gradient(135deg,#1668c1,#1e86d6)}
-[data-who=husband] .hero p{color:#e3f1ff}
-[data-who=husband] .flow{border-color:#69aee6}
-[data-who=husband] :is(nav button[aria-current=page],.link){color:var(--brand)}
-[data-who=husband] :focus-visible{outline-color:#38a3e8}
+:root[data-who=husband],:root[data-who=shop]{--ink:#10243e;--mute:#546a85;--line:#d8e6f5;--bg:#eef6fd;--brand:#1668c1;--soft:#e1effc;--grid:#d3e3f4}
+:is([data-who=husband],[data-who=shop]) header,:is([data-who=husband],[data-who=shop]) #who{background:linear-gradient(135deg,#1668c1,#1e86d6)}
+:is([data-who=husband],[data-who=shop]) .hero p{color:#e3f1ff}
+:is([data-who=husband],[data-who=shop]) .flow{border-color:#69aee6}
+:is([data-who=husband],[data-who=shop]) :is(nav button[aria-current=page],.link){color:var(--brand)}
+:is([data-who=husband],[data-who=shop]) :focus-visible{outline-color:#38a3e8}
 /* จอคอม: เมนูอยู่ด้านบน กราฟแท่งกับกราฟวงกลมอยู่ข้างกัน */
 @media(min-width:860px){
 body{padding-bottom:24px}
@@ -236,8 +236,8 @@ const $ = (id) => document.getElementById(id);
 const LOAN = 'เบิก/ยืม (รอคืน)', BACK = 'รับคืน', SAVE = 'เก็บเข้าคลัง', ADJ = 'ปรับยอด';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // แต่ละคนมี Google Sheet, Web app URL และรหัสผ่านของตัวเอง; ฉัน ใช้คีย์เดิม เครื่องที่เชื่อมไว้แล้วจึงไม่ต้องกรอกใหม่
-const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'อ้วน', key: 'wallet.husband', color: '#1668c1' } };
-const WHO = new URLSearchParams(location.search).get('who') === 'husband' ? 'husband' : 'me';
+const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'อ้วน', key: 'wallet.husband', color: '#1668c1' }, shop: { name: 'ร้านขายพระ', tab: 'ขายพระ', key: 'wallet.shop', color: '#1668c1' } };
+const WHO = ['husband', 'shop'].includes(new URLSearchParams(location.search).get('who')) ? new URLSearchParams(location.search).get('who') : 'me';
 const KEY = PEOPLE[WHO].key;
 const MY_URL = 'https://script.google.com/macros/s/AKfycbzh7yFZcVjHrcERYPM4r6zesdKApwpbRfoDNqOfIKxkqiKnOIgGo5fHiju5Ur9W4kM5/exec'; // URL ของหน้าแรก กันสามีต่อชีตเดียวกัน
 const MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
@@ -261,8 +261,8 @@ function el(tag, props = {}, ...kids) {
 }
 
 let S = { transactions: [], categories: [], installments: [] };
-// หน้า "ขายพระ" แยกจากรายรับรายจ่าย (ใช้ชีตและรหัสเดียวกับบัญชีสามี)
-const SHOP = WHO === 'husband' && new URLSearchParams(location.search).has('shop');
+// ร้านขายพระแยกจากรายรับรายจ่าย: มี Google Sheet และรหัสผ่านของตัวเอง
+const SHOP = WHO === 'shop';
 let month = nowKey(), page = SHOP ? 'amulets' : 'home', debtTab = 'plans', query = '', filterCat = '', editing = null, draft = {};
 
 /* ---------- ข้อมูล ---------- */
@@ -552,7 +552,8 @@ function amulets() {
       stat(`ยอดขาย ${label(month)}`, baht(money2(inMonthSales.reduce((s, x) => s + x.price * x.qty, 0)))),
       stat(`${profitOf(inMonthSales) < 0 ? 'ขาดทุน' : 'กำไร'} ${label(month)}`, baht(Math.abs(profitOf(inMonthSales))), profitOf(inMonthSales) < 0 ? 'out' : 'in'),
       stat(profitOf(sales) < 0 ? 'ขาดทุนสะสมทั้งหมด' : 'กำไรสะสมทั้งหมด', baht(Math.abs(profitOf(sales))), profitOf(sales) < 0 ? 'out' : 'in'),
-      el('button', { class: 'btn', style: 'width:100%;margin-top:10px', onclick: () => openAmulet('new') }, '+ รับพระเข้า')),
+      el('button', { class: 'btn', style: 'width:100%;margin-top:10px', onclick: () => openAmulet('new') }, '+ รับพระเข้า'),
+      el('button', { class: 'link', onclick: () => { if (confirm('ออกจากร้านบนเครื่องนี้? ข้อมูลใน Google Sheet ยังอยู่')) { localStorage.removeItem(KEY + '.url'); localStorage.removeItem(KEY + '.token'); location.reload(); } } }, 'ออกจากร้านบนเครื่องนี้')),
     el('section', { class: 'card' }, search, listBox),
     el('section', { class: 'card' }, el('h2', {}, 'ประวัติการขาย'),
       ...(sales.length ? sales.slice(0, 50).map((x) => el('button', { class: 'row', onclick: () => { if (confirm(`ยกเลิกการขาย ${x.name} ${x.qty} องค์? สต็อกจะคืนกลับ`)) act({ action: 'deleteSale', id: x.id }, 'ยกเลิกการขายแล้ว'); } },
@@ -566,7 +567,7 @@ function openAmulet(mode, a) {
   const show = (id, on, required) => { $(id).closest('label').hidden = !on; $(id).required = on && required; };
   show('a-name', mode === 'new' || mode === 'edit', true);
   show('a-qty', true, true); show('a-cost', mode !== 'sell', true); show('a-price', true, mode === 'sell'); show('a-date', mode === 'sell', true);
-  $('a-fund').closest('label').hidden = !(mode === 'sell' && (S.funds || []).some((f) => f.name.includes('ขายพระ')));
+  $('a-fund').closest('label').hidden = SHOP || !(mode === 'sell' && (S.funds || []).some((f) => f.name.includes('ขายพระ')));
   $('a-qty-label').textContent = mode === 'edit' ? 'จำนวนคงเหลือ (องค์)' : 'จำนวน (องค์)';
   $('a-price-label').textContent = mode === 'sell' ? 'ราคาขายได้ ต่อองค์ (บาท)' : 'ราคาตั้งขาย ต่อองค์ (ไม่บังคับ)';
   $('a-qty').min = mode === 'edit' ? 0 : 1; $('a-qty').max = mode === 'sell' ? a.stock : '';
@@ -587,7 +588,7 @@ $('amulet-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const { mode, item } = amulet, qty = +$('a-qty').value, price = +$('a-price').value || 0;
   const fund = (S.funds || []).find((f) => f.name.includes('ขายพระ'));
-  const body = mode === 'sell' ? { action: 'sellAmulet', id: item.id, qty, price, date: $('a-date').value, fundId: fund && $('a-fund').checked ? fund.id : '' }
+  const body = mode === 'sell' ? { action: 'sellAmulet', id: item.id, qty, price, date: $('a-date').value, fundId: !SHOP && fund && $('a-fund').checked ? fund.id : '' }
     : mode === 'receive' ? { action: 'receiveAmulet', id: item.id, qty, cost: +$('a-cost').value, price }
     : { action: 'saveAmulet', id: item ? item.id : '', name: $('a-name').value.trim(), stock: qty, cost: +$('a-cost').value, price };
   submit(e.target, body, mode === 'sell' ? 'บันทึกการขายแล้ว' : 'บันทึกแล้ว');
@@ -840,11 +841,10 @@ async function boot() {
   document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูกระเป๋ามีเฉพาะบัญชีสามี
   $('sheet').hidden = WHO !== 'husband';
   $('title').textContent = 'รายรับ - รายจ่าย' + PEOPLE[WHO].name; $('title').hidden = WHO !== 'husband';
-  if (SHOP) $('title').textContent = 'ขายพระ';
+  if (SHOP) { $('title').textContent = 'ร้านขายพระ'; $('title').hidden = false; }
   document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
   document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;
-  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && !SHOP && 'page' }, p.name)),
-    el('a', { href: `?who=husband&shop${DEMO ? '&demo' : ''}`, 'aria-current': SHOP && 'page' }, 'ขายพระ'));
+  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.tab || p.name)));
   if (!DEMO && !(store.url && store.token)) { $('setup').hidden = false; return; }
   try { S = await api({ action: 'list' }); start(); }
   catch (e) { $('setup').hidden = false; $('s-url').value = store.url; $('s-err').textContent = e.message; $('s-err').hidden = false; }
