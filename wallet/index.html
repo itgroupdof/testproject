@@ -164,6 +164,7 @@ summary.cat::-webkit-details-marker{display:none}
     <button data-page="plans">ผ่อน/จำนำ</button>
     <button data-page="summary" hidden>สรุป</button>
     <button data-page="funds" hidden>กระเป๋า</button>
+    <button data-page="amulets" hidden>ขายพระ</button>
     <button data-page="more">ตั้งค่า</button>
   </div></nav>
 </div>
@@ -211,6 +212,18 @@ summary.cat::-webkit-details-marker{display:none}
   <div class="two"><label>วันที่<input id="m-date" type="date" required></label><label>หมายเหตุ (ไม่บังคับ)<input id="m-text" maxlength="200"></label></div>
   <p class="err" role="alert" hidden></p>
   <div class="acts"><button type="button" class="btn del" id="m-del">ลบ</button><button type="button" class="btn line" data-close>ยกเลิก</button><button class="btn">บันทึก</button></div>
+</form></dialog>
+<dialog id="amulet" aria-labelledby="a-title"><form id="amulet-form">
+  <h2 id="a-title" style="margin:0"></h2>
+  <label>ชื่อรุ่นพระ<input id="a-name" maxlength="100"></label>
+  <label><span id="a-qty-label"></span><input class="num" id="a-qty" type="number" inputmode="numeric" step="1"></label>
+  <label>ต้นทุน ต่อองค์ (บาท)<input class="num" id="a-cost" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <label><span id="a-price-label"></span><input class="num" id="a-price" type="number" inputmode="decimal" step="0.01" min="0"></label>
+  <label>วันที่ขาย<input id="a-date" type="date"></label>
+  <label style="display:flex;gap:10px;align-items:center"><input id="a-fund" type="checkbox" style="width:20px;height:20px;min-height:0">ใส่เงินเข้ากระเป๋าเงินขายพระ</label>
+  <p id="a-profit" style="margin:0;font-weight:700" hidden></p>
+  <p class="err" role="alert" hidden></p>
+  <div class="acts"><button type="button" class="btn del" id="a-del">ลบ</button><button type="button" class="btn line" data-close>ยกเลิก</button><button class="btn">บันทึก</button></div>
 </form></dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -290,7 +303,7 @@ function render() {
   $('k-in').textContent = baht(i); $('k-out').textContent = baht(o); $('k-net').textContent = baht(Math.round((i - o) * 100) / 100);
   document.querySelectorAll('nav [data-page]').forEach((b) => b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('view').className = 'wrap' + (page === 'home' ? '' : ' narrow');
-  $('view').replaceChildren({ home, list: listPage, plans: debts, summary, funds, more }[page]());
+  $('view').replaceChildren({ home, list: listPage, plans: debts, summary, funds, amulets, more }[page]());
 }
 function go(p) { page = p; render(); scrollTo(0, 0); }
 
@@ -505,6 +518,76 @@ function planChecks(p, s) {
   }
   return box;
 }
+
+/* ---------- ขายพระ: สต็อกรายรุ่น ต้นทุน กำไร ---------- */
+let amuletQuery = '';
+const money2 = (n) => Math.round(n * 100) / 100;
+const profitOf = (list) => money2(list.reduce((s, x) => s + (x.price - x.cost) * x.qty, 0));
+function amulets() {
+  if (!S.amulets) return el('section', { class: 'card' }, el('h2', {}, 'ขายพระ'), el('p', {}, 'ต้องอัปเดต Apps Script ก่อน: วาง Code.gs รุ่นใหม่ แล้ว Deploy > Manage deployments > Edit > New version'));
+  const items = [...S.amulets].sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.name.localeCompare(b.name, 'th'));
+  const sales = [...S.sales].sort((a, b) => b.date.localeCompare(a.date));
+  const inMonthSales = sales.filter((x) => x.date.slice(0, 7) === month);
+  const stat = (a, b, cls) => el('div', { class: 'row', style: 'min-height:40px' }, el('span', {}, a), el('b', { class: 'num ' + (cls || '') }, b));
+  const listBox = el('div');
+  const draw = () => {
+    const q = amuletQuery.trim().toLowerCase(), found = items.filter((a) => a.name.toLowerCase().includes(q));
+    listBox.replaceChildren(...(found.length ? found.map((a) => el('div', { class: 'plan' },
+      el('div', { class: 'head' }, el('b', {}, a.name), el('button', { class: 'link', 'aria-label': 'แก้ไข ' + a.name, onclick: () => openAmulet('edit', a) }, 'แก้ไข')),
+      el('p', { class: 'mute' }, `${a.stock ? `เหลือ ${a.stock} องค์` : 'หมดสต็อก'} · ทุน ${baht(a.cost)}${a.price ? ` · ตั้งขาย ${baht(a.price)}` : ''}`),
+      el('div', { class: 'acts' }, a.stock ? el('button', { class: 'btn', onclick: () => openAmulet('sell', a) }, 'ขาย') : null, el('button', { class: 'btn line', onclick: () => openAmulet('receive', a) }, 'รับเพิ่ม'))))
+      : [el('p', { class: 'mute' }, items.length ? 'ไม่พบรุ่นที่ค้นหา' : 'ยังไม่มีพระในสต็อก กด “+ รับพระเข้า”')]));
+  };
+  const search = el('input', { type: 'search', placeholder: 'ค้นหาชื่อพระ', 'aria-label': 'ค้นหาชื่อพระ', oninput: (e) => { amuletQuery = e.target.value; draw(); } });
+  search.value = amuletQuery; draw();
+  return el('div', { class: 'cols' },
+    el('section', { class: 'card' }, el('h2', {}, 'ขายพระ'),
+      stat('สต็อกคงเหลือ', `${items.reduce((s, a) => s + a.stock, 0).toLocaleString()} องค์`),
+      stat('ทุนจมในสต็อก', baht(money2(items.reduce((s, a) => s + a.stock * a.cost, 0)))),
+      stat(`ยอดขาย ${label(month)}`, baht(money2(inMonthSales.reduce((s, x) => s + x.price * x.qty, 0)))),
+      stat(`${profitOf(inMonthSales) < 0 ? 'ขาดทุน' : 'กำไร'} ${label(month)}`, baht(Math.abs(profitOf(inMonthSales))), profitOf(inMonthSales) < 0 ? 'out' : 'in'),
+      stat(profitOf(sales) < 0 ? 'ขาดทุนสะสมทั้งหมด' : 'กำไรสะสมทั้งหมด', baht(Math.abs(profitOf(sales))), profitOf(sales) < 0 ? 'out' : 'in'),
+      el('button', { class: 'btn', style: 'width:100%;margin-top:10px', onclick: () => openAmulet('new') }, '+ รับพระเข้า')),
+    el('section', { class: 'card' }, search, listBox),
+    el('section', { class: 'card' }, el('h2', {}, 'ประวัติการขาย'),
+      ...(sales.length ? sales.slice(0, 50).map((x) => el('button', { class: 'row', onclick: () => { if (confirm(`ยกเลิกการขาย ${x.name} ${x.qty} องค์? สต็อกจะคืนกลับ`)) act({ action: 'deleteSale', id: x.id }, 'ยกเลิกการขายแล้ว'); } },
+        el('span', {}, `${x.name} × ${x.qty}`, el('small', {}, `${dayLabel(x.date)} · ต้นทุน ${baht(money2(x.cost * x.qty))} · ขายได้ ${baht(money2(x.price * x.qty))}`)),
+        el('span', { class: 'num ' + (x.price >= x.cost ? 'in' : 'out') }, `${x.price >= x.cost ? 'กำไร' : 'ขาดทุน'} ${baht(Math.abs(money2((x.price - x.cost) * x.qty)))}`))) : [el('p', { class: 'mute' }, 'ยังไม่มีการขาย')])));
+}
+let amulet = null;
+function openAmulet(mode, a) {
+  amulet = { mode, item: a };
+  $('a-title').textContent = { new: 'รับพระเข้า (รุ่นใหม่)', receive: `รับเพิ่ม · ${a && a.name}`, sell: `ขาย · ${a && a.name}`, edit: `แก้ไข · ${a && a.name}` }[mode];
+  const show = (id, on, required) => { $(id).closest('label').hidden = !on; $(id).required = on && required; };
+  show('a-name', mode === 'new' || mode === 'edit', true);
+  show('a-qty', true, true); show('a-cost', mode !== 'sell', true); show('a-price', true, mode === 'sell'); show('a-date', mode === 'sell', true);
+  $('a-fund').closest('label').hidden = !(mode === 'sell' && (S.funds || []).some((f) => f.name.includes('ขายพระ')));
+  $('a-qty-label').textContent = mode === 'edit' ? 'จำนวนคงเหลือ (องค์)' : 'จำนวน (องค์)';
+  $('a-price-label').textContent = mode === 'sell' ? 'ราคาขายได้ ต่อองค์ (บาท)' : 'ราคาตั้งขาย ต่อองค์ (ไม่บังคับ)';
+  $('a-qty').min = mode === 'edit' ? 0 : 1; $('a-qty').max = mode === 'sell' ? a.stock : '';
+  $('a-name').value = a ? a.name : ''; $('a-qty').value = mode === 'edit' ? a.stock : 1; $('a-cost').value = a ? a.cost : '';
+  $('a-price').value = a && a.price ? a.price : ''; $('a-date').value = dayIn(month); $('a-fund').checked = true;
+  $('a-del').hidden = mode !== 'edit';
+  amuletProfit();
+  $('amulet-form').querySelector('.err').hidden = true; $('amulet').showModal();
+}
+// บอกกำไรทันทีตอนกรอกราคาขาย
+function amuletProfit() {
+  const on = amulet.mode === 'sell' && $('a-price').value !== '';
+  $('a-profit').hidden = !on;
+  if (on) $('a-profit').textContent = `ทุน ${baht(amulet.item.cost)} ต่อองค์ · กำไรรวม ${baht(money2((+$('a-price').value - amulet.item.cost) * +$('a-qty').value))}`;
+}
+['a-price', 'a-qty'].forEach((id) => $(id).addEventListener('input', amuletProfit));
+$('amulet-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const { mode, item } = amulet, qty = +$('a-qty').value, price = +$('a-price').value || 0;
+  const fund = (S.funds || []).find((f) => f.name.includes('ขายพระ'));
+  const body = mode === 'sell' ? { action: 'sellAmulet', id: item.id, qty, price, date: $('a-date').value, fundId: fund && $('a-fund').checked ? fund.id : '' }
+    : mode === 'receive' ? { action: 'receiveAmulet', id: item.id, qty, cost: +$('a-cost').value, price }
+    : { action: 'saveAmulet', id: item ? item.id : '', name: $('a-name').value.trim(), stock: qty, cost: +$('a-cost').value, price };
+  submit(e.target, body, mode === 'sell' ? 'บันทึกการขายแล้ว' : 'บันทึกแล้ว');
+});
+$('a-del').addEventListener('click', () => { if (confirm('ลบรุ่นนี้ออกจากสต็อก? ประวัติการขายยังอยู่')) submit($('amulet-form'), { action: 'deleteAmulet', id: amulet.item.id }, 'ลบแล้ว'); });
 
 function txRow(t) {
   const inc = t.amount > 0;
@@ -747,6 +830,7 @@ function start() { $('setup').hidden = true; $('app').hidden = false; const last
 async function boot() {
   if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
   document.querySelector('nav [data-page=summary]').hidden = WHO !== 'husband';
+  document.querySelector('nav [data-page=amulets]').hidden = WHO !== 'husband';
   document.querySelector('nav [data-page=funds]').hidden = WHO !== 'husband'; // เมนูกระเป๋ามีเฉพาะบัญชีสามี
   $('sheet').hidden = WHO !== 'husband';
   $('title').textContent = 'รายรับ - รายจ่าย' + PEOPLE[WHO].name; $('title').hidden = WHO !== 'husband';
@@ -765,13 +849,19 @@ function demoApi(b) {
     const id = () => 'd' + Math.random().toString(36).slice(2);
     D = { transactions: [], categories: [...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ผ่อนชำระ', LOAN, SAVE, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'expense', name })), ...['เงินเดือน', BACK, 'อื่น ๆ'].map((name) => ({ id: id(), type: 'income', name }))],
       funds: ['กระเป๋าตังโบนัส', 'เงินเก็บสามี', 'เงินขายพระ'].map((name, i) => ({ id: 'f' + i, name })), fundMoves: [{ id: 'm1', fundId: 'f0', date: today(), text: 'โบนัสปลายปี', amount: 30000 }],
+      amulets: [{ id: 'am1', name: 'เหรียญตัวอย่าง', stock: 3, cost: 500, price: 900 }], sales: [],
       installments: [{ id: 'plan', name: 'โทรศัพท์', category: 'ผ่อนชำระ', monthly: 1500, months: 10, prepaid: 3, startMonth: shift(nowKey(), -3) }], pawns: [{ id: 'pawn', redeemAmount: 0, item: 'สร้อย', shop: 'ร้านตัวอย่าง', principal: 10000, due: `${shift(nowKey(), 1)}-10`, closed: '' }] };
     for (let i = 13; i >= 0; i--) [['เงินเดือน', '', 25000], ['กองกลาง', '', -3000], ['เดินทาง', 'รถไฟฟ้า', -1800 - i * 40], ['ค่ากิน', 'ข้าว', -4200 + i * 130], [LOAN, 'สำรองที่ทำงาน', -1000 - (i % 4) * 500], [BACK, '', 700], [SAVE, '', -3000], ['อื่น ๆ', 'ของใช้', -900 - (i % 5) * 700]]
       .forEach(([category, text, amount], j) => D.transactions.push({ id: id(), date: `${shift(nowKey(), -i)}-${pad(j * 3 + 1)}`, category, text, amount, ref: '' }));
   }
   const sign = b.type === 'income' ? 1 : -1, tx = D.transactions, rid = 'n' + Math.random();
   const drop = (a) => a.splice(a.findIndex((x) => x.id === b.id), 1);
-  ({ saveFund: () => { const f = D.funds.find((x) => x.id === b.id); if (f) f.name = b.name; else D.funds.push({ id: rid, name: b.name }); },
+  ({ saveAmulet: () => { const a = D.amulets.find((x) => x.id === b.id), v = { name: b.name, stock: b.stock, cost: b.cost, price: b.price }; if (a) Object.assign(a, v); else D.amulets.push({ id: rid, ...v }); },
+    receiveAmulet: () => { const a = D.amulets.find((x) => x.id === b.id); a.cost = Math.round((a.stock * a.cost + b.qty * b.cost) / (a.stock + b.qty) * 100) / 100; a.stock += b.qty; if (b.price) a.price = b.price; },
+    sellAmulet: () => { const a = D.amulets.find((x) => x.id === b.id); a.stock -= b.qty; D.sales.push({ id: rid, itemId: a.id, name: a.name, date: b.date, qty: b.qty, price: b.price, cost: a.cost }); if (b.fundId) D.fundMoves.push({ id: rid, fundId: b.fundId, date: b.date, text: 'ขาย ' + a.name, amount: b.qty * b.price }); },
+    deleteSale: () => { const x = D.sales.find((y) => y.id === b.id), a = D.amulets.find((y) => y.id === x.itemId); if (a) a.stock += x.qty; drop(D.sales); drop(D.fundMoves); },
+    deleteAmulet: () => drop(D.amulets),
+    saveFund: () => { const f = D.funds.find((x) => x.id === b.id); if (f) f.name = b.name; else D.funds.push({ id: rid, name: b.name }); },
     deleteFund: () => { drop(D.funds); D.fundMoves = D.fundMoves.filter((m) => m.fundId !== b.id); },
     saveMove: () => { const v = { fundId: b.fundId, date: b.date, text: b.text, amount: b.amount }, m = D.fundMoves.find((x) => x.id === b.id); if (m) Object.assign(m, v); else D.fundMoves.push({ id: rid, ...v }); },
     deleteMove: () => drop(D.fundMoves),

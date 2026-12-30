@@ -27,6 +27,12 @@ const MOVE_SHEET = 'fund_moves';
 const MOVE_HEADERS = ['id', 'fund_id', 'date', 'text', 'amount'];
 const DEFAULT_FUNDS = ['กระเป๋าตังโบนัส', 'เงินเก็บสามี', 'เงินขายพระ'];
 
+// ขายพระ: สต็อกรายรุ่น (cost = ต้นทุนเฉลี่ยต่อองค์) และประวัติการขาย
+const AMULET_SHEET = 'amulets';
+const AMULET_HEADERS = ['id', 'name', 'stock', 'cost', 'price'];
+const SALE_SHEET = 'amulet_sales';
+const SALE_HEADERS = ['id', 'item_id', 'name', 'date', 'qty', 'price', 'cost'];
+
 const DEFAULT_CATEGORIES = [
   ...['กองกลาง', 'ค่ากิน', 'เดินทาง', 'ค่าโทรศัพท์', 'ผ่อนชำระ', 'บัตรเครดิต', 'เบิก/ยืม (รอคืน)', 'เก็บเข้าคลัง', 'อื่น ๆ'].map(n => ['expense', n]),
   ...['เงินเดือน', 'รับคืน', 'ขายของ', 'อื่น ๆ'].map(n => ['income', n]),
@@ -102,6 +108,13 @@ function moveSheet_() {
   return sheet_(MOVE_SHEET, MOVE_HEADERS);
 }
 
+function amuletSheet_() {
+  return sheet_(AMULET_SHEET, AMULET_HEADERS);
+}
+function saleSheet_() {
+  return sheet_(SALE_SHEET, SALE_HEADERS);
+}
+
 function dateStr_(v) {
   if (v && typeof v.getTime === 'function') return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
   return String(v || '');
@@ -158,6 +171,12 @@ function list_() {
   const catRows = catSheet_().getDataRange().getValues().slice(1);
   const tz = tz_();
   return json_({
+    amulets: amuletSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
+      id: String(r[0]), name: String(r[1]), stock: Number(r[2]), cost: Number(r[3]), price: Number(r[4] || 0),
+    })),
+    sales: saleSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
+      id: String(r[0]), itemId: String(r[1]), name: String(r[2]), date: dateStr_(r[3]), qty: Number(r[4]), price: Number(r[5]), cost: Number(r[6]),
+    })),
     funds: fundSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({ id: String(r[0]), name: String(r[1]) })),
     fundMoves: moveSheet_().getDataRange().getValues().slice(1).filter(r => r[0]).map(r => ({
       id: String(r[0]), fundId: String(r[1]), date: dateStr_(r[2]), text: String(r[3] || ''), amount: Number(r[4]),
@@ -193,6 +212,50 @@ function doPost(e) {
   lock.waitLock(10000);
   try {
     switch (body.action) {
+      case 'saveAmulet': {
+        const name = safe_(body.name, 100), stock = Math.floor(Number(body.stock)), cost = Math.round(Number(body.cost) * 100) / 100, price = Math.round((Number(body.price) || 0) * 100) / 100;
+        if (!name || !(stock >= 0) || !(cost >= 0) || !(price >= 0)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const sh = amuletSheet_();
+        if (!body.id) { sh.appendRow([Utilities.getUuid(), name, stock, cost, price]); return json_({ ok: true }); }
+        const row = rowById_(sh, body.id);
+        if (!row) return json_({ error: 'ไม่พบรุ่นพระ' });
+        sh.getRange(row, 2, 1, 4).setValues([[name, stock, cost, price]]);
+        return json_({ ok: true });
+      }
+      case 'receiveAmulet':
+      case 'sellAmulet': {
+        const sh = amuletSheet_(), row = rowById_(sh, body.id), qty = Math.floor(Number(body.qty)), price = Math.round((Number(body.price) || 0) * 100) / 100;
+        if (!row) return json_({ error: 'ไม่พบรุ่นพระ' });
+        if (!(qty > 0) || !(price >= 0)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const a = sh.getRange(row, 1, 1, 5).getValues()[0], stock = Number(a[2]), cost = Number(a[3]);
+        if (body.action === 'receiveAmulet') {
+          const unit = Number(body.cost);
+          if (!(unit >= 0)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+          // ต้นทุนเฉลี่ยถ่วงน้ำหนักของของเดิมกับของที่รับเพิ่ม
+          sh.getRange(row, 3, 1, 3).setValues([[stock + qty, Math.round((stock * cost + qty * unit) / (stock + qty) * 100) / 100, price || a[4]]]);
+          return json_({ ok: true });
+        }
+        if (qty > stock) return json_({ error: 'สต็อกไม่พอ เหลือ ' + stock + ' องค์' });
+        if (!isDay_(body.date)) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
+        const id = Utilities.getUuid();
+        saleSheet_().appendRow([id, String(body.id), a[1], parseDate_(body.date), qty, price, cost]);
+        sh.getRange(row, 3).setValue(stock - qty);
+        // ใช้ id เดียวกับการขาย ยกเลิกการขายแล้วเงินในกระเป๋าถูกลบตาม
+        if (body.fundId && price > 0 && rowById_(fundSheet_(), body.fundId)) moveSheet_().appendRow([id, String(body.fundId), parseDate_(body.date), 'ขาย ' + a[1], Math.round(qty * price * 100) / 100]);
+        return json_({ ok: true });
+      }
+      case 'deleteSale': {
+        const sales = saleSheet_(), row = rowById_(sales, body.id);
+        if (!row) return json_({ error: 'ไม่พบรายการขาย' });
+        const x = sales.getRange(row, 1, 1, 7).getValues()[0], sh = amuletSheet_(), item = rowById_(sh, x[1]);
+        if (item) sh.getRange(item, 3).setValue(Number(sh.getRange(item, 3).getValue()) + Number(x[4]));
+        deleteById_(sales, body.id);
+        deleteById_(moveSheet_(), body.id);
+        return json_({ ok: true });
+      }
+      case 'deleteAmulet':
+        deleteById_(amuletSheet_(), body.id);
+        return json_({ ok: true });
       case 'saveFund': {
         const name = safe_(body.name, 100);
         if (!name) return json_({ error: 'ข้อมูลไม่ถูกต้อง' });
