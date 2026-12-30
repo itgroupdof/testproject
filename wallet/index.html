@@ -543,6 +543,7 @@ function home() {
   const lent = sumCat(LOAN, -1), back = sumCat(BACK, 1);
   const due = S.installments.map((p) => [p, planState(p)]).filter(([, s]) => s.left > 0);
   return el('div', { class: 'cols home' },
+    entryCard(),
     el('div', { class: 'cols', style: 'align-content:start' },
     ratioCard(list),
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
