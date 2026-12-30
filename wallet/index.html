@@ -412,6 +412,16 @@ function summary() {
 
 /* ---------- ฟอร์มจดบนหน้าแรก ---------- */
 let quick = { type: 'expense', category: '' };
+// สัดส่วนรายรับกับรายจ่ายของเดือนที่เลือก
+function ratioCard(list) {
+  const i = total(list, 1), o = total(list, -1), sum = i + o;
+  if (!sum) return el('section', { class: 'card' }, el('h2', {}, 'สัดส่วนรายรับ - รายจ่าย'), el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายการ'));
+  const pct = Math.round(i / sum * 100);
+  const row = (color, name, v, share) => el('div', { class: 'row', style: 'min-height:40px' }, el('span', {}, el('i', { class: 'dot', style: `background:${color}` }), name), el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute', style: 'display:inline' }, share + '%')));
+  return el('section', { class: 'card' }, el('h2', {}, 'สัดส่วนรายรับ - รายจ่าย'),
+    el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายรับและรายจ่าย', style: `background:conic-gradient(var(--in) 0% ${i / sum * 100}%,var(--out) ${i / sum * 100}% 100%)` }, el('b', { class: 'num' }, baht(Math.round((i - o) * 100) / 100))),
+    row('var(--in)', 'รายรับ', i, pct), row('var(--out)', 'รายจ่าย', o, 100 - pct));
+}
 function entryCard() {
   const names = (type) => S.categories.filter((c) => c.type === type).map((c) => c.name);
   const type = el('select', { id: 'q-type', class: 'f' }, el('option', { value: 'expense' }, 'รายจ่าย (-)'), el('option', { value: 'income' }, 'รายรับ (+)'));
@@ -435,7 +445,7 @@ function entryCard() {
     el('label', {}, 'ชื่อรายการ (ไม่บังคับ)', text), el('label', {}, 'จำนวนเงิน (บาท)', amount), save);
   const carry = el('div');
   const rows = inMonth(month).map((t, i) => [t, i]).sort((a, b) => b[0].date.slice(0, 10).localeCompare(a[0].date.slice(0, 10)) || b[1] - a[1]).map((x) => x[0]);
-  return el('section', { class: 'card wide' }, el('h2', {}, 'เพิ่มรายการใหม่'), form,
+  return el('section', { class: 'card' }, el('h2', {}, 'เพิ่มรายการใหม่'), form,
     el('button', { class: 'btn line', style: 'width:100%;margin-top:10px', onclick: () => openCarry(carry) }, 'ยกรายการจากเดือนก่อน'), carry,
     el('h2', { style: 'margin-top:20px' }, 'ประวัติรายการ'),
     ...(rows.length ? rows.slice(0, 30).map(txRow) : [el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายการ')]),
@@ -534,24 +544,26 @@ function home() {
   const due = S.installments.map((p) => [p, planState(p)]).filter(([, s]) => s.left > 0);
   const urgent = (S.pawns || []).filter((p) => !p.closed && daysLeft(p.due) <= 30).sort((a, b) => a.due.localeCompare(b.due));
   return el('div', { class: 'cols home' },
-    entryCard(),
     urgent.length ? el('section', { class: 'card wide alert' }, el('div', { class: 'head' }, el('h2', {}, 'จำนำใกล้ครบกำหนด'), el('button', { class: 'link', onclick: () => { debtTab = 'pawns'; go('plans'); } }, 'จัดการ')),
       ...urgent.map((p) => el('div', { class: 'row' }, el('span', {}, p.item, el('small', {}, `ครบกำหนด ${dayLabel(p.due)}`)), el('b', { class: daysLeft(p.due) <= 7 ? 'out' : 'soon' }, dueText(p.due))))) : null,
-    el('section', { class: 'card wide trend' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
-      el('div', { class: 'key' }, el('span', {}, el('i', { style: 'background:var(--in)' }), 'รายรับ'), el('span', {}, el('i', { style: 'background:var(--out)' }), 'รายจ่าย'))), trend()),
+    entryCard(),
+    el('div', { class: 'cols', style: 'align-content:start' },
+    ratioCard(list),
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
       cats.length ? el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายจ่ายตามหมวด', style: `background:conic-gradient(${slices})` }, el('b', { class: 'num' }, baht(out))) : null,
       ...(cats.length ? cats.map(([c, v], i) => el('button', { class: 'cat', onclick: () => { filterCat = c; query = ''; go('list'); } },
         el('span', {}, el('span', { class: 'nm' }, el('i', { class: 'dot', style: `background:${color(i)}` }), c), el('b', { class: 'num' }, `${baht(v)} `, el('small', { class: 'mute' }, Math.round(v / out * 100) + '%'))),
         el('span', { class: 'bar' }, el('i', { style: `width:${v / max * 100}%;background:${color(i)}` }))))
         : [el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายจ่าย กด “+ จด” เพื่อเริ่ม')])),
+    el('section', { class: 'card trend' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
+      el('div', { class: 'key' }, el('span', {}, el('i', { style: 'background:var(--in)' }), 'รายรับ'), el('span', {}, el('i', { style: 'background:var(--out)' }), 'รายจ่าย'))), trend()),
     el('div', { class: 'cols', style: 'align-content:start' },
       el('section', { class: 'card' }, el('h2', {}, 'เบิก/ยืมและเงินเก็บ (สะสม)'),
         ...[['เบิก/ยืมไปทั้งหมด', lent], ['รับคืนแล้ว', back], ['ส่วนต่างที่ยังไม่คืน', lent - back], ['เก็บเข้าคลังสะสม', sumCat(SAVE, -1)]]
           .map(([a, b]) => el('div', { class: 'row', style: 'min-height:44px' }, el('span', {}, a), el('b', { class: 'num' }, baht(b))))),
       el('section', { class: 'card' }, el('div', { class: 'head' }, el('h2', {}, 'งวดที่ต้องจ่าย'), el('button', { class: 'link', onclick: () => go('plans') }, 'ดูทั้งหมด')),
         ...(due.length ? due.map(([p, s]) => el('div', { class: 'row' }, el('span', {}, p.name, el('small', { class: s.due < nowKey() ? 'late' : '' }, `งวด ${s.paid + 1}/${p.months} · ${label(s.due)}${s.due < nowKey() ? ' เลยกำหนด' : ''}`)), el('b', { class: 'num' }, baht(p.monthly))))
-          : [el('p', { class: 'mute' }, 'ไม่มีงวดค้าง')]))));
+          : [el('p', { class: 'mute' }, 'ไม่มีงวดค้าง')])))));
 }
 
 function listPage() {
