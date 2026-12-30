@@ -268,6 +268,10 @@
             <select id="category" required></select>
         </div>
         <div class="form-control">
+            <label for="date">วันที่</label>
+            <input type="date" id="date" required>
+        </div>
+        <div class="form-control">
             <label for="text">ชื่อรายการ (ไม่บังคับ)</label>
             <input type="text" id="text" placeholder="เช่น ข้าวกลางวัน (เว้นว่างได้)">
         </div>
@@ -278,6 +282,9 @@
         <button class="btn" id="submit-btn">บันทึกรายการ</button>
         <button type="button" class="btn secondary" id="cancel-btn" style="display:none">ยกเลิกการแก้ไข</button>
     </form>
+
+    <button type="button" class="btn secondary" id="carry-open" style="margin-top:12px">ยกรายการจากเดือนก่อน</button>
+    <div id="carry-box" hidden></div>
 
     <h3 style="margin-top: 25px;">ประวัติรายการ</h3>
     <ul id="list" class="list"></ul>
@@ -531,6 +538,7 @@
         submitBtn.innerText = 'บันทึกรายการ';
         cancelBtn.style.display = 'none';
         form.classList.remove('editing');
+        dateInput.value = dayIn(selectedMonth === 'all' ? nowKey() : selectedMonth);
     }
 
     function startEdit(t) {
@@ -544,6 +552,7 @@
         }
         category.value = t.category || '';
         text.value = t.text || '';
+        dateInput.value = (t.date || '').slice(0, 10);
         amount.value = Math.abs(t.amount);
         formTitle.textContent = 'แก้ไขรายการ';
         submitBtn.innerText = 'บันทึกการแก้ไข';
@@ -551,6 +560,59 @@
         form.classList.add('editing');
         form.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+
+    // วันที่เริ่มต้นของฟอร์ม: ตามเดือนที่เลือก (เลขวันเดียวกับวันนี้ ถ้าเดือนสั้นกว่าใช้วันสุดท้าย)
+    const dayIn = (k, day = new Date().getDate()) => {
+        const [y, m] = k.split('-').map(Number);
+        return `${k}-${String(Math.min(day, new Date(y, m, 0).getDate())).padStart(2, '0')}`;
+    };
+    const dateInput = document.getElementById('date');
+    const carryOpen = document.getElementById('carry-open');
+    const carryBox = document.getElementById('carry-box');
+    const sameEntry = (a, b) => a.amount === b.amount && a.category === b.category && (a.text || '') === (b.text || '');
+
+    function closeCarry() { carryBox.hidden = true; carryBox.replaceChildren(); }
+
+    function openCarry() {
+        const month = selectedMonth, from = addMonths(month, -1);
+        const here = transactions.filter((t) => monthKey(t) === month);
+        // รายการจากแผนผ่อน (มี ref) ไม่ยกไป ให้กดจ่ายงวดในหน้าผ่อนชำระแทน จะได้ไม่ซ้ำ
+        const rows = transactions.filter((t) => monthKey(t) === from && !t.ref && t.category !== 'ปรับยอด');
+        const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+        const boxes = rows.map((t) => {
+            const exists = here.some((h) => sameEntry(h, t));
+            const box = el('input', { type: 'checkbox', disabled: exists });
+            box.style.cssText = 'width:20px;height:20px;flex:none';
+            const row = el('label', {}, box, el('span', { textContent: `${t.text || t.category}${exists ? ' (มีแล้ว)' : ''}` }),
+                el('b', { textContent: `${t.amount > 0 ? '+' : '-'}฿${fmt(Math.abs(t.amount))}` }));
+            row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eee';
+            row.querySelector('span').style.flex = '1';
+            return { t, box, row };
+        });
+        const all = el('button', { type: 'button', className: 'btn secondary', textContent: 'เลือกทั้งหมด' });
+        all.addEventListener('click', () => boxes.forEach((b) => { if (!b.box.disabled) b.box.checked = true; }));
+        const save = el('button', { type: 'button', className: 'btn', textContent: `บันทึกลง${monthLabel(month)}` });
+        const cancel = el('button', { type: 'button', className: 'btn secondary', textContent: 'ปิด' });
+        cancel.addEventListener('click', closeCarry);
+        save.addEventListener('click', async () => {
+            const picked = boxes.filter((b) => b.box.checked).map((b) => b.t);
+            if (!picked.length) { alert('ติ๊กเลือกรายการก่อน'); return; }
+            [save, cancel, all].forEach((b) => { b.disabled = true; });
+            save.textContent = 'กำลังบันทึก...';
+            try {
+                // ส่งเป็นชุดเดียว จะได้ไม่บันทึกค้างครึ่ง ๆ
+                await call({ action: 'add', items: picked.map((t) => ({ type: t.amount < 0 ? 'expense' : 'income', category: t.category, text: t.text || '', amount: Math.abs(t.amount), date: dayIn(month, +t.date.slice(8, 10)) })) });
+            } catch (error) {
+                alert('บันทึกไม่สำเร็จ: ' + error.message);
+            }
+            closeCarry();
+            await load().catch((e) => alert(e.message));
+        });
+        carryBox.replaceChildren(el('h4', { textContent: `เลือกรายการจาก${monthLabel(from)}` }),
+            ...(rows.length ? [all, ...boxes.map((b) => b.row), save] : [el('p', { textContent: 'เดือนก่อนไม่มีรายการให้ยก' })]), cancel);
+        carryBox.hidden = false;
+    }
+    carryOpen.addEventListener('click', openCarry);
 
     async function addTransaction(e) {
         e.preventDefault();
@@ -560,8 +622,11 @@
         submitBtn.innerText = 'กำลังบันทึกลง Google Sheets...';
         try {
             const payload = { type: type.value, category: category.value, text: text.value, amount: parseFloat(amount.value) };
+            const old = editingId && transactions.find((t) => t.id === editingId);
+            if (!old || old.date.slice(0, 10) !== dateInput.value) payload.date = dateInput.value;
+            const savedMonth = dateInput.value.slice(0, 7);
             await call(editingId ? { action: 'update', id: editingId, ...payload } : { action: 'add', ...payload });
-            if (!editingId) selectedMonth = nowKey();
+            if (selectedMonth !== 'all') selectedMonth = savedMonth;
             resetForm();
             await load();
         } catch (error) {
@@ -585,6 +650,9 @@
     function render() {
         renderSummary();
         renderCategoryOptions();
+        closeCarry();
+        carryOpen.hidden = selectedMonth === 'all';
+        if (!editingId) dateInput.value = dayIn(selectedMonth === 'all' ? nowKey() : selectedMonth);
         renderCategoryManager();
 
         list.innerHTML = '';
@@ -805,6 +873,7 @@
     function monthList() {
         const set = new Set(transactions.map(monthKey));
         set.add(nowKey());
+        set.add(addMonths(nowKey(), 1)); // เลือกเดือนถัดไปได้
         return [...set].filter((k) => k !== 'unknown').sort().reverse().concat(set.has('unknown') ? ['unknown'] : []);
     }
 
