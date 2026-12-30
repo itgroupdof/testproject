@@ -105,6 +105,17 @@ td .link{padding:0}
 [data-who=husband] .flow{border-color:#69aee6}
 [data-who=husband] :is(nav button[aria-current=page],.link){color:var(--brand)}
 [data-who=husband] :focus-visible{outline-color:#38a3e8}
+/* จอคอม: เมนูอยู่ด้านบน กราฟแท่งกับกราฟวงกลมอยู่ข้างกัน */
+@media(min-width:860px){
+body{padding-bottom:24px}
+#app{display:flex;flex-direction:column}
+#app>header{order:0}
+#app>nav{order:1;position:sticky;top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line)}
+#app>main{order:2;width:100%}
+.cols.home{align-items:start}
+.cols.home .trend{grid-column:auto}
+.cols.home .trend .chart text{font-size:17px}
+}
 </style>
 </head>
 <body>
@@ -304,7 +315,7 @@ function home() {
   return el('div', { class: 'cols home' },
     urgent.length ? el('section', { class: 'card wide alert' }, el('div', { class: 'head' }, el('h2', {}, 'จำนำใกล้ครบกำหนด'), el('button', { class: 'link', onclick: () => { debtTab = 'pawns'; go('plans'); } }, 'จัดการ')),
       ...urgent.map((p) => el('div', { class: 'row' }, el('span', {}, p.item, el('small', {}, `ครบกำหนด ${dayLabel(p.due)}`)), el('b', { class: daysLeft(p.due) <= 7 ? 'out' : 'soon' }, dueText(p.due))))) : null,
-    el('section', { class: 'card wide' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
+    el('section', { class: 'card wide trend' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
       el('div', { class: 'key' }, el('span', {}, el('i', { style: 'background:var(--in)' }), 'รายรับ'), el('span', {}, el('i', { style: 'background:var(--out)' }), 'รายจ่าย'))), trend()),
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
       cats.length ? el('div', { class: 'pie', role: 'img', 'aria-label': 'กราฟวงกลมรายจ่ายตามหมวด', style: `background:conic-gradient(${slices})` }, el('b', { class: 'num' }, baht(out))) : null,
@@ -481,6 +492,11 @@ $('wpay-form').addEventListener('submit', (e) => {
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 document.querySelectorAll('nav [data-page]').forEach((b) => b.addEventListener('click', () => { filterCat = ''; query = ''; go(b.dataset.page); }));
 $('add').addEventListener('click', () => openTx(null));
+// คีย์ลัดบนคอม: กด N เปิดฟอร์มจด (ใช้ได้ทั้งแป้นไทยและอังกฤษ)
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyN' || e.ctrlKey || e.metaKey || e.altKey || $('app').hidden || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  e.preventDefault(); openTx(null);
+});
 $('month').addEventListener('change', (e) => { month = e.target.value; render(); });
 $('prev').addEventListener('click', () => { month = shift(month, -1); render(); });
 $('next').addEventListener('click', () => { month = shift(month, 1); render(); });
