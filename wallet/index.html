@@ -146,7 +146,8 @@ summary.cat::-webkit-details-marker{display:none}
       <button id="next" aria-label="เดือนถัดไป">›</button>
     </div>
     <div class="hero">
-      <div><p>เงินคงเหลือตอนนี้</p><strong class="num" id="balance"></strong></div>
+      <div><p>เงินคงเหลือตอนนี้</p><strong class="num" id="balance"></strong>
+        <p><span id="forward"></span> <button type="button" id="forward-edit" style="margin-left:6px;padding:4px 12px;border:0;border-radius:999px;background:#fff;color:#10243e;font:inherit;font-weight:600;cursor:pointer">คีย์ยอดยกมา</button></p></div>
       <div class="flow">
         <div><p>รายรับ</p><b class="num" id="k-in"></b></div>
         <div><p>รายจ่าย</p><b class="num" id="k-out"></b></div>
@@ -228,7 +229,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const nowKey = () => today().slice(0, 7);
 // วันที่เริ่มต้นของฟอร์มจด: ตามเดือนที่เลือกอยู่ (วันที่เดียวกับวันนี้ ถ้าเดือนนั้นสั้นกว่าใช้วันสุดท้าย)
-const dayIn = (k) => `${k}-${pad(Math.min(+today().slice(8), new Date(+k.slice(0, 4), +k.slice(5, 7), 0).getDate()))}`;
+const dayIn = (k, day = +today().slice(8)) => `${k}-${pad(Math.min(day, new Date(+k.slice(0, 4), +k.slice(5, 7), 0).getDate()))}`;
 const shift = (k, n) => { const [y, m] = k.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const label = (k) => `${MS[+k.slice(5, 7) - 1]} ${+k.slice(0, 4) + 543}`;
 const dayLabel = (d) => `${+d.slice(8, 10)} ${label(d)}`;
@@ -268,7 +269,7 @@ const inMonth = (k) => S.transactions.filter((t) => t.date.slice(0, 7) === k);
 const total = (list, sign) => list.filter((t) => real(t) && Math.sign(t.amount) === sign).reduce((s, t) => s + Math.abs(t.amount), 0);
 const sumCat = (cat, sign) => total(S.transactions.filter((t) => t.category === cat), sign);
 function months() {
-  let first = nowKey(), last = nowKey();
+  let first = nowKey(), last = shift(nowKey(), 1); // เลือกเดือนถัดไปได้
   S.transactions.forEach((t) => { const k = t.date.slice(0, 7); if (k < first) first = k; if (k > last) last = k; });
   const out = []; for (let k = last; k >= first; k = shift(k, -1)) out.push(k);
   return out;
@@ -285,6 +286,7 @@ function render() {
   $('prev').disabled = month === ms[ms.length - 1]; $('next').disabled = month === ms[0];
   const list = inMonth(month), i = total(list, 1), o = total(list, -1);
   $('balance').textContent = baht(Math.round(S.transactions.reduce((s, t) => s + t.amount, 0) * 100) / 100);
+  $('forward').textContent = `ยกมาจากเดือนก่อน ${baht(forwardOf(month))}`;
   $('k-in').textContent = baht(i); $('k-out').textContent = baht(o); $('k-net').textContent = baht(Math.round((i - o) * 100) / 100);
   document.querySelectorAll('nav [data-page]').forEach((b) => b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('view').className = 'wrap' + (page === 'home' ? '' : ' narrow');
@@ -408,6 +410,92 @@ function summary() {
       el('tbody', {}, ...years.map((y) => { const l = all.filter((t) => t.date.startsWith(y)), a = total(l, 1), b = total(l, -1); return el('tr', {}, el('td', {}, String(+y + 543)), ...[a, b, a - b].map((v) => el('td', { class: 'num' }, baht(Math.round(v))))); })))));
 }
 
+/* ---------- ฟอร์มจดบนหน้าแรก ---------- */
+let quick = { type: 'expense', category: '' };
+function entryCard() {
+  const names = (type) => S.categories.filter((c) => c.type === type).map((c) => c.name);
+  const type = el('select', { id: 'q-type', class: 'f' }, el('option', { value: 'expense' }, 'รายจ่าย (-)'), el('option', { value: 'income' }, 'รายรับ (+)'));
+  const cat = el('select', { id: 'q-cat', class: 'f', required: '' });
+  const fill = () => { cat.replaceChildren(...names(type.value).map((n) => el('option', { value: n }, n))); if (names(type.value).includes(quick.category)) cat.value = quick.category; };
+  type.value = quick.type; fill();
+  type.addEventListener('change', () => { quick = { type: type.value, category: '' }; fill(); });
+  const date = el('input', { id: 'q-date', type: 'date', required: '' }); date.value = dayIn(month);
+  const text = el('input', { id: 'q-text', maxlength: 200, placeholder: 'เว้นว่างได้' });
+  const amount = el('input', { id: 'q-amount', type: 'number', inputmode: 'decimal', step: '0.01', min: '0.01', required: '', placeholder: '0.00' });
+  const save = el('button', { class: 'btn' }, 'บันทึกรายการ');
+  const form = el('form', { id: 'quick', style: 'display:grid;gap:10px', onsubmit: async (e) => {
+    e.preventDefault(); save.disabled = true; save.textContent = 'กำลังบันทึก…';
+    quick = { type: type.value, category: cat.value };
+    try {
+      await api({ action: 'add', type: type.value, category: cat.value, text: text.value.trim(), amount: +amount.value, date: date.value });
+      month = date.value.slice(0, 7); await reload(); toast('บันทึกแล้ว');
+    } catch (err) { toast(err.message); save.disabled = false; save.textContent = 'บันทึกรายการ'; }
+  } },
+    el('label', {}, 'ประเภท', type), el('label', {}, 'หมวดหมู่', cat), el('label', {}, 'วันที่', date),
+    el('label', {}, 'ชื่อรายการ (ไม่บังคับ)', text), el('label', {}, 'จำนวนเงิน (บาท)', amount), save);
+  const carry = el('div');
+  const rows = inMonth(month).map((t, i) => [t, i]).sort((a, b) => b[0].date.slice(0, 10).localeCompare(a[0].date.slice(0, 10)) || b[1] - a[1]).map((x) => x[0]);
+  return el('section', { class: 'card wide' }, el('h2', {}, 'เพิ่มรายการใหม่'), form,
+    el('button', { class: 'btn line', style: 'width:100%;margin-top:10px', onclick: () => openCarry(carry) }, 'ยกรายการจากเดือนก่อน'), carry,
+    el('h2', { style: 'margin-top:20px' }, 'ประวัติรายการ'),
+    ...(rows.length ? rows.slice(0, 30).map(txRow) : [el('p', { class: 'mute' }, 'เดือนนี้ยังไม่มีรายการ')]),
+    rows.length > 30 ? el('button', { class: 'link', onclick: () => { filterCat = ''; query = ''; go('list'); } }, `ดูทั้งหมด ${rows.length} รายการ`) : null);
+}
+function openCarry(box) {
+  const from = shift(month, -1), here = inMonth(month);
+  const same = (a, b) => a.amount === b.amount && a.category === b.category && (a.text || '') === (b.text || '');
+  // งวดผ่อน (มี ref) ใช้ติ๊กในหน้าผ่อน และรายการปรับยอดไม่ต้องยกไป
+  const picks = inMonth(from).filter((t) => !t.ref && real(t)).map((t) => {
+    const exists = here.some((h) => same(h, t));
+    const check = el('input', { type: 'checkbox', style: 'width:20px;height:20px;min-height:0;flex:none' }); check.disabled = exists;
+    return { t, check, row: el('label', { style: 'display:flex;gap:10px;align-items:center;padding:6px 0' }, check,
+      el('span', { style: 'flex:1' }, `${t.text || t.category}${exists ? ' (มีแล้ว)' : ''}`), el('b', { class: 'num ' + (t.amount > 0 ? 'in' : 'out') }, baht(t.amount))) };
+  });
+  const save = el('button', { class: 'btn', onclick: async () => {
+    const items = picks.filter((p) => p.check.checked).map(({ t }) => ({ type: t.amount > 0 ? 'income' : 'expense', category: t.category, text: t.text || '', amount: Math.abs(t.amount), date: dayIn(month, +t.date.slice(8, 10)) }));
+    if (!items.length) return toast('ติ๊กเลือกรายการก่อน');
+    save.disabled = true; save.textContent = 'กำลังบันทึก…';
+    try { await api({ action: 'add', items }); await reload(); toast('ยกรายการแล้ว'); }
+    catch (err) { toast(err.message); save.disabled = false; }
+  } }, `บันทึกลง ${label(month)}`);
+  box.replaceChildren(el('p', {}, el('b', {}, `เลือกรายการจาก ${label(from)}`)),
+    ...(picks.length ? [el('button', { class: 'link', onclick: () => picks.forEach((p) => { if (!p.check.disabled) p.check.checked = true; }) }, 'เลือกทั้งหมด'), ...picks.map((p) => p.row), save] : [el('p', { class: 'mute' }, 'เดือนก่อนไม่มีรายการให้ยก')]),
+    el('button', { class: 'link', onclick: () => box.replaceChildren() }, 'ปิด'));
+}
+
+/* ---------- ยอดยกมา: มีผลกับเงินคงเหลือ แต่ไม่นับเป็นรายรับรายจ่าย ---------- */
+const isForward = (t) => t.category === ADJ && t.text === 'ยอดยกมา';
+const forwardOf = (k) => Math.round(S.transactions.filter((t) => t.date.slice(0, 7) < k || (t.date.slice(0, 7) === k && isForward(t))).reduce((s, t) => s + t.amount, 0) * 100) / 100;
+async function editForward() {
+  const k = month, current = forwardOf(k), input = prompt(`ยอดเงินยกมาของ ${label(k)} (บาท)`, current);
+  if (input === null) return;
+  const want = Number(input.replace(/,/g, '').trim());
+  if (input.trim() === '' || !Number.isFinite(want)) return toast('กรุณาใส่เป็นตัวเลข');
+  const old = S.transactions.find((t) => t.date.slice(0, 7) === k && isForward(t)), had = old ? old.amount : 0;
+  const amount = Math.round((want - current + had) * 100) / 100;
+  if (amount === had) return;
+  const data = { type: amount < 0 ? 'expense' : 'income', category: ADJ, text: 'ยอดยกมา', amount: Math.abs(amount), date: `${k}-01` };
+  await act(!old ? { action: 'add', ...data } : amount === 0 ? { action: 'delete', id: old.id } : { action: 'update', id: old.id, ...data }, 'บันทึกยอดยกมาแล้ว');
+}
+$('forward-edit').addEventListener('click', editForward);
+
+/* ---------- checklist งวดผ่อน: ติ๊กไว้เฉย ๆ ไม่สร้างรายจ่าย ---------- */
+function planChecks(p, s) {
+  const viaSystem = S.transactions.filter((t) => t.ref === p.id).length;
+  const box = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px;margin-top:10px' });
+  for (let i = 1; i <= p.months; i++) {
+    const tick = el('input', { type: 'checkbox', style: 'width:20px;height:20px;min-height:0;flex:none' });
+    tick.checked = i <= s.paid;
+    tick.disabled = !(i === s.paid + 1 || (i === s.paid && i > viaSystem)); // ติ๊กตามลำดับ ยกเลิกได้เฉพาะงวดล่าสุด
+    tick.addEventListener('change', () => {
+      box.querySelectorAll('input').forEach((x) => { x.disabled = true; });
+      act({ action: 'updateInstallment', id: p.id, name: p.name, category: p.category, monthly: p.monthly, months: p.months, startMonth: p.startMonth, prepaid: Math.max(0, (tick.checked ? i : i - 1) - viaSystem) }, 'บันทึกแล้ว');
+    });
+    box.append(el('label', { style: 'display:flex;align-items:center;gap:6px;padding:6px 0;font-size:14px' }, tick, `${i}. ${label(shift(p.startMonth, i - 1))}`));
+  }
+  return box;
+}
+
 function txRow(t) {
   const inc = t.amount > 0;
   return el('button', { class: 'row', onclick: () => openTx(t) },
@@ -446,6 +534,7 @@ function home() {
   const due = S.installments.map((p) => [p, planState(p)]).filter(([, s]) => s.left > 0);
   const urgent = (S.pawns || []).filter((p) => !p.closed && daysLeft(p.due) <= 30).sort((a, b) => a.due.localeCompare(b.due));
   return el('div', { class: 'cols home' },
+    entryCard(),
     urgent.length ? el('section', { class: 'card wide alert' }, el('div', { class: 'head' }, el('h2', {}, 'จำนำใกล้ครบกำหนด'), el('button', { class: 'link', onclick: () => { debtTab = 'pawns'; go('plans'); } }, 'จัดการ')),
       ...urgent.map((p) => el('div', { class: 'row' }, el('span', {}, p.item, el('small', {}, `ครบกำหนด ${dayLabel(p.due)}`)), el('b', { class: daysLeft(p.due) <= 7 ? 'out' : 'soon' }, dueText(p.due))))) : null,
     el('section', { class: 'card wide trend' }, el('div', { class: 'head' }, el('h2', {}, '12 เดือนล่าสุด'),
@@ -522,7 +611,7 @@ function plans() {
       el('div', { class: 'head' }, el('b', {}, p.name), el('button', { class: 'link', 'aria-label': 'แก้ไข ' + p.name, onclick: () => openPlan(p) }, 'แก้ไข')),
       el('span', { class: 'bar' }, el('i', { style: `width:${s.paid / p.months * 100}%` })),
       el('p', { class: 'mute' }, s.left ? `จ่ายแล้ว ${s.paid}/${p.months} งวด · ค้าง ${baht(s.left * p.monthly)} · งวดถัดไป ${label(s.due)}` : `ผ่อนครบ ${p.months} งวดแล้ว`),
-      s.left ? el('button', { class: 'btn', style: 'margin-top:10px;width:100%', onclick: (e) => pay(p, s, e.target) }, `จ่ายงวด ${s.paid + 1} · ${baht(p.monthly)}`) : null))
+      planChecks(p, s)))
       : [el('p', { class: 'mute' }, 'ยังไม่มีแผนผ่อน')])),
     el('button', { class: 'btn line', onclick: () => openPlan(null) }, 'เพิ่มแผนผ่อน'));
 }
@@ -551,10 +640,6 @@ async function submit(form, payload, done) {
   try { await api(payload); form.closest('dialog').close(); await reload(); toast(done); }
   catch (e) { err.textContent = e.message; err.hidden = false; if (!form.closest('dialog').open) toast(e.message); }
   finally { btns.forEach((b) => { b.disabled = false; }); main.textContent = 'บันทึก'; }
-}
-function pay(p, s, btn) {
-  if (!confirm(`บันทึกจ่าย ${p.name} งวด ${s.paid + 1} จำนวน ${baht(p.monthly)}?`)) return;
-  btn.disabled = true; act({ action: 'payInstallment', id: p.id }, 'บันทึกงวดแล้ว').then(() => { btn.disabled = false; });
 }
 
 function drawDraft() {
@@ -682,7 +767,7 @@ function demoApi(b) {
     deleteFund: () => { drop(D.funds); D.fundMoves = D.fundMoves.filter((m) => m.fundId !== b.id); },
     saveMove: () => { const v = { fundId: b.fundId, date: b.date, text: b.text, amount: b.amount }, m = D.fundMoves.find((x) => x.id === b.id); if (m) Object.assign(m, v); else D.fundMoves.push({ id: rid, ...v }); },
     deleteMove: () => drop(D.fundMoves),
-    add: () => tx.push({ id: rid, date: b.date, text: b.text, category: b.category, amount: sign * b.amount, ref: '' }),
+    add: () => (b.items || [b]).forEach((x, i) => tx.push({ id: rid + i, date: x.date, text: x.text, category: x.category, amount: (x.type === 'income' ? 1 : -1) * x.amount, ref: '' })),
     update: () => Object.assign(tx.find((t) => t.id === b.id), { text: b.text, category: b.category, amount: sign * b.amount }, b.date ? { date: b.date } : {}),
     delete: () => drop(tx), addCategory: () => D.categories.push({ id: rid, type: b.type, name: b.name }), deleteCategory: () => drop(D.categories),
     addInstallment: () => D.installments.push({ ...b, id: rid }), updateInstallment: () => Object.assign(D.installments.find((p) => p.id === b.id), b), deleteInstallment: () => drop(D.installments),
