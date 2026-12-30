@@ -542,11 +542,7 @@ function home() {
   const slices = cats.map(([, v], i) => `${color(i)} ${turn}% ${turn += v / out * 100}%`).join(',');
   const lent = sumCat(LOAN, -1), back = sumCat(BACK, 1);
   const due = S.installments.map((p) => [p, planState(p)]).filter(([, s]) => s.left > 0);
-  const urgent = (S.pawns || []).filter((p) => !p.closed && daysLeft(p.due) <= 30).sort((a, b) => a.due.localeCompare(b.due));
   return el('div', { class: 'cols home' },
-    urgent.length ? el('section', { class: 'card wide alert' }, el('div', { class: 'head' }, el('h2', {}, 'จำนำใกล้ครบกำหนด'), el('button', { class: 'link', onclick: () => { debtTab = 'pawns'; go('plans'); } }, 'จัดการ')),
-      ...urgent.map((p) => el('div', { class: 'row' }, el('span', {}, p.item, el('small', {}, `ครบกำหนด ${dayLabel(p.due)}`)), el('b', { class: daysLeft(p.due) <= 7 ? 'out' : 'soon' }, dueText(p.due))))) : null,
-    entryCard(),
     el('div', { class: 'cols', style: 'align-content:start' },
     ratioCard(list),
     el('section', { class: 'card' }, el('h2', {}, 'จ่ายไปกับอะไร'),
