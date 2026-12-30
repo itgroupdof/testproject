@@ -227,6 +227,8 @@ const MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', '�
 const pad = (n) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const nowKey = () => today().slice(0, 7);
+// วันที่เริ่มต้นของฟอร์มจด: ตามเดือนที่เลือกอยู่ (วันที่เดียวกับวันนี้ ถ้าเดือนนั้นสั้นกว่าใช้วันสุดท้าย)
+const dayIn = (k) => `${k}-${pad(Math.min(+today().slice(8), new Date(+k.slice(0, 4), +k.slice(5, 7), 0).getDate()))}`;
 const shift = (k, n) => { const [y, m] = k.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const label = (k) => `${MS[+k.slice(5, 7) - 1]} ${+k.slice(0, 4) + 543}`;
 const dayLabel = (d) => `${+d.slice(8, 10)} ${label(d)}`;
@@ -521,7 +523,7 @@ function drawDraft() {
 function openTx(t) {
   editing = t; draft = { type: t && t.amount > 0 ? 'income' : 'expense', category: t ? t.category : '' };
   $('tx-title').textContent = t ? 'แก้ไขรายการ' : 'จดรายการ';
-  $('tx-amount').value = t ? Math.abs(t.amount) : ''; $('tx-text').value = t ? t.text : ''; $('tx-date').value = t ? t.date.slice(0, 10) : today();
+  $('tx-amount').value = t ? Math.abs(t.amount) : ''; $('tx-text').value = t ? t.text : ''; $('tx-date').value = t ? t.date.slice(0, 10) : dayIn(month);
   $('tx-del').hidden = !t; $('tx-form').querySelector('.err').hidden = true;
   drawDraft(); $('tx').showModal(); if (!t) $('tx-amount').focus();
 }
