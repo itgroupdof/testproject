@@ -186,6 +186,7 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 const PEOPLE = { me: { name: 'ฉัน', key: 'wallet', color: '#17453a' }, husband: { name: 'สามี', key: 'wallet.husband', color: '#1f3f6e' } };
 const WHO = new URLSearchParams(location.search).get('who') === 'husband' ? 'husband' : 'me';
 const KEY = PEOPLE[WHO].key;
+const MY_URL = 'https://script.google.com/macros/s/AKfycbzh7yFZcVjHrcERYPM4r6zesdKApwpbRfoDNqOfIKxkqiKnOIgGo5fHiju5Ur9W4kM5/exec'; // URL ของหน้าแรก กันสามีต่อชีตเดียวกัน
 const MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const pad = (n) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -477,6 +478,7 @@ $('setup-form').addEventListener('submit', async (e) => {
   try {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(conn.url)) throw new Error('URL ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec');
     const same = Object.entries(PEOPLE).find(([k, p]) => k !== WHO && localStorage.getItem(p.key + '.url') === conn.url);
+    if (conn.url === MY_URL) throw new Error('URL นี้เป็นของบัญชีฉัน ต้องใช้ Google Sheet คนละไฟล์');
     if (same) throw new Error(`URL นี้ใช้กับบัญชี${same[1].name}อยู่แล้ว ต้องใช้ Google Sheet คนละไฟล์ ข้อมูลจึงจะแยกกัน`);
     S = await api({ action: 'list' }, conn);
     localStorage.setItem(KEY + '.url', conn.url); localStorage.setItem(KEY + '.token', conn.token); start();
@@ -484,9 +486,10 @@ $('setup-form').addEventListener('submit', async (e) => {
 });
 function start() { $('setup').hidden = true; $('app').hidden = false; const last = months().find((k) => inMonth(k).length); if (last) month = last; render(); }
 async function boot() {
+  if (WHO === 'me') { location.replace('../index.html'); return; } // บัญชีฉันใช้หน้าแรกแบบเดิม
   document.documentElement.dataset.who = WHO; document.title = 'กระเป๋าเงิน · ' + PEOPLE[WHO].name; $('s-who').textContent = PEOPLE[WHO].name;
   document.querySelector('meta[name=theme-color]').content = PEOPLE[WHO].color;
-  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.name)));
+  $('who').firstElementChild.append(...Object.entries(PEOPLE).map(([k, p]) => el('a', { href: k === 'me' ? '../index.html' : `?who=${k}${DEMO ? '&demo' : ''}`, 'aria-current': k === WHO && 'page' }, p.name)));
   if (!DEMO && !(store.url && store.token)) { $('setup').hidden = false; return; }
   try { S = await api({ action: 'list' }); start(); }
   catch (e) { $('setup').hidden = false; $('s-url').value = store.url; $('s-err').textContent = e.message; $('s-err').hidden = false; }
