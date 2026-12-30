@@ -151,6 +151,12 @@
         .wallet-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
         .wallet-link.husband { background: #fff; color: #1f3f6e; border: 1px solid #1f3f6e; }
         .wallet-link:hover { filter: brightness(0.85); }
+        .sum-note { font-size: 0.8rem; color: #7f8c8d; margin-bottom: 12px; }
+        #sum-cats { margin-bottom: 20px; }
+        #sum-cats details { margin: 0; border-bottom: 1px solid #eee; }
+        #sum-cats summary { font-weight: 400; }
+        .sum-row { display: flex; justify-content: space-between; gap: 8px; }
+        #sum-cats .top-list { padding-left: 16px; }
         .chart-empty { text-align: center; color: #95a5a6; font-size: 0.9rem; padding: 14px 0; }
     </style>
 </head>
@@ -164,6 +170,7 @@
     <nav class="tabs">
         <button type="button" class="tab-btn" data-page="home">บัญชี</button>
         <button type="button" class="tab-btn" data-page="installments">ผ่อนชำระ</button>
+        <button type="button" class="tab-btn" data-page="summary">สรุป</button>
         <button type="button" class="tab-btn" data-page="master">หมวดหมู่</button>
     </nav>
 
@@ -262,6 +269,20 @@
         <button class="btn" id="inst-submit">บันทึกแผนผ่อน</button>
         <button type="button" class="btn secondary" id="inst-cancel" style="display:none">ยกเลิกการแก้ไข</button>
     </form>
+    </section>
+
+    <section class="page" id="page-summary">
+        <div class="form-control"><label for="sum-year">ช่วงเวลา</label><select id="sum-year"></select></div>
+        <div class="summary-container">
+            <div class="summary-box"><h4>รายรับรวม</h4><p class="money plus" id="sum-in"></p></div>
+            <div class="summary-box"><h4>รายจ่ายรวม</h4><p class="money minus" id="sum-out"></p></div>
+        </div>
+        <p class="sum-note">ไม่นับรายการ "ปรับยอด"</p>
+        <h3>จ่ายอะไรไปบ้าง (แยกตามหมวด)</h3>
+        <p class="sum-note">แตะที่หมวดเพื่อดูรายการข้างใน</p>
+        <div id="sum-cats"></div>
+        <h3>แยกตามปี</h3>
+        <table class="month-table"><thead><tr><th>ปี</th><th>รายรับ</th><th>รายจ่าย</th><th>ต่างกัน</th></tr></thead><tbody id="sum-years"></tbody></table>
     </section>
 
     <section class="page" id="page-master">
@@ -490,6 +511,7 @@
     }
 
     function render() {
+        renderSummary();
         renderCategoryOptions();
         renderCategoryManager();
 
@@ -814,7 +836,54 @@
         donut(document.getElementById('chart-cat'), slices, chartType.value === 'expense' ? 'รายจ่าย' : 'รายรับ');
     }
 
-    const PAGES = ['home', 'installments', 'master'];
+    const PAGES = ['home', 'installments', 'master', 'summary'];
+    const sumYear = document.getElementById('sum-year');
+    function renderSummary() {
+        const real = transactions.filter((t) => t.category !== 'ปรับยอด');
+        const yearOf = (t) => String(t.date).slice(0, 4);
+        const thai = (y) => 'ปี ' + (Number(y) + 543);
+        const total = (list, sign) => list.reduce((s, t) => s + (Math.sign(t.amount) === sign ? Math.abs(t.amount) : 0), 0);
+        const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+        const years = [...new Set(real.map(yearOf))].sort().reverse();
+        const chosen = years.includes(sumYear.value) ? sumYear.value : '';
+        sumYear.replaceChildren(new Option('ทั้งหมด', ''), ...years.map((y) => new Option(thai(y), y)));
+        sumYear.value = chosen;
+        const list = real.filter((t) => !chosen || yearOf(t) === chosen);
+        const out = total(list, -1);
+        document.getElementById('sum-in').textContent = '฿' + fmt(total(list, 1));
+        document.getElementById('sum-out').textContent = '฿' + fmt(out);
+
+        // รวมยอดตามคีย์ เรียงจากมากไปน้อย
+        const group = (items, key) => {
+            const m = new Map();
+            items.forEach((t) => { const k = key(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); });
+            return [...m].map(([name, rows]) => ({ name, rows, sum: total(rows, -1) })).sort((a, b) => b.sum - a.sum);
+        };
+        const row = (left, right) => { const n = node('span', undefined, 'sum-row'); n.append(node('span', left), node('span', right)); return n; };
+        const cats = group(list.filter((t) => t.amount < 0), (t) => t.category || 'ไม่มีหมวด').map((c) => {
+            const d = node('details'), head = node('summary'), bar = node('div', undefined, 'bar'), fill = node('span');
+            const pct = out ? c.sum / out * 100 : 0;
+            fill.style.width = pct + '%';
+            bar.append(fill);
+            head.append(row(c.name, `฿${fmt(c.sum)} (${Math.round(pct)}%)`), bar);
+            const ul = node('ul', undefined, 'top-list');
+            ul.append(...group(c.rows, (t) => String(t.text || '').trim() || '(ไม่มีชื่อ)').map((i) => {
+                const li = node('li');
+                li.append(node('span', `${i.name} × ${i.rows.length}`), node('span', '฿' + fmt(i.sum)));
+                return li;
+            }));
+            d.append(head, ul);
+            return d;
+        });
+        document.getElementById('sum-cats').replaceChildren(...(cats.length ? cats : [node('p', 'ยังไม่มีรายจ่าย', 'chart-empty')]));
+        document.getElementById('sum-years').replaceChildren(...years.map((y) => {
+            const items = real.filter((t) => yearOf(t) === y), a = total(items, 1), b = total(items, -1), tr = node('tr');
+            tr.append(...[thai(y), fmt(a), fmt(b), fmt(a - b)].map((v) => node('td', v)));
+            return tr;
+        }));
+    }
+    sumYear.addEventListener('change', renderSummary);
+
     function showPage() {
         const name = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
         PAGES.forEach((p) => document.getElementById('page-' + p).classList.toggle('active', p === name));
