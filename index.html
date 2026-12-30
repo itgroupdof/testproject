@@ -419,7 +419,7 @@
     const sumOf = (all) => {
         const list = all.filter((t) => !isForward(t));
         const income = list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
-        const expense = -list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+        const expense = -list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0) || 0; // กันแสดง -0.00
         return { income, expense };
     };
     const COLORS = ['#3498db', '#e67e22', '#9b59b6', '#1abc9c', '#e84393', '#f1c40f', '#34495e', '#16a085', '#d35400', '#7f8c8d'];
